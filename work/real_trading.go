@@ -31,7 +31,20 @@ type realAction struct {
 	Old              []trading.Order
 	SL, TP, SizeNote string
 	Covered          map[string]string
-	Auto             bool // mirrored from a strategy signal, for the alert text
+	Auto             bool   // mirrored from a strategy signal, for the alert text
+	RunID            string // stable run identity, for callbacks after an account edit
+	RunKey           string
+	Strategy         string
+	Interval         string
+	// Notify is the frozen notification settings of the run that mirrored
+	// this order. Manual orders, and runs that never saved their own copy,
+	// use the global settings instead.
+	Notify       notifySettings
+	NotifyCustom bool
+	// AutoDone reports the exchange result to the run that mirrored this
+	// order. It runs on the UI thread; a run only counts an order that was
+	// actually submitted, and records the reason when it was not.
+	AutoDone func(err error, message string)
 }
 
 type realProtectionIntent struct {
@@ -51,6 +64,97 @@ type realJournal struct {
 	Operations []realOperation
 }
 
+// realStopPreset is the toolbar's entry stop/target pair for one symbol.
+// It is saved in settings so returning to a chart restores what the user
+// configured there instead of inheriting another market's price levels.
+type realStopPreset struct {
+	SL, TP string
+}
+
+// realSizePreset is the toolbar's order-size setting (mode, typed fixed
+// amount and percent) for one symbol. Like the stop preset, it keeps one
+// market's quantity from leaking into another chart.
+type realSizePreset struct {
+	SizeMode string
+	Amount   string
+	SizePct  float64
+}
+
+// realStopScope keys toolbar presets by venue and native symbol. It is shared
+// by stop and size presets: two accounts on the same exchange and market
+// share a symbol's settings, while another contract or exchange never
+// borrows them.
+func realStopScope(id realIdentity) string {
+	if id.Symbol == "" {
+		return ""
+	}
+	return string(id.Config.Exchange) + "|" + string(id.Config.Market) + "|" + id.Symbol
+}
+
+// rememberRealStops saves the values currently shown on the toolbar under the
+// bound symbol. current() calls it before serialising settings, so a chart
+// switch (which saves first) cannot strand the old symbol's levels.
+func (a *application) rememberRealStops() {
+	s := &a.realTrade
+	key := realStopScope(s.identity)
+	if key == "" {
+		return
+	}
+	if a.set.RealStopPresets == nil {
+		a.set.RealStopPresets = make(map[string]realStopPreset)
+	}
+	a.set.RealStopPresets[key] = realStopPreset{strings.TrimSpace(s.SL), strings.TrimSpace(s.TP)}
+}
+
+// loadRealStops parks the outgoing symbol's values, then puts the incoming
+// symbol's own values on the toolbar. A symbol never configured starts blank.
+func (a *application) loadRealStops(id realIdentity) {
+	a.rememberRealStops()
+	preset := a.set.RealStopPresets[realStopScope(id)]
+	a.realTrade.SL, a.realTrade.TP = preset.SL, preset.TP
+}
+
+// rememberRealSize puts the toolbar's current size setting under the bound
+// venue and symbol. current() calls it before serialising settings, so a
+// chart switch (which saves first) cannot strand the old symbol's quantity.
+func (a *application) rememberRealSize() {
+	s := &a.realTrade
+	key := realStopScope(s.identity)
+	if key == "" {
+		return
+	}
+	if a.set.RealSizePresets == nil {
+		a.set.RealSizePresets = make(map[string]realSizePreset)
+	}
+	a.set.RealSizePresets[key] = realSizePreset{
+		SizeMode: s.SizeMode,
+		Amount:   strings.TrimSpace(s.Amount),
+		SizePct:  s.SizePct,
+	}
+}
+
+// loadRealSize parks the outgoing symbol's size setting, then restores the
+// incoming symbol's own one. A symbol never configured starts at the global
+// default (percent 50) with an empty fixed amount.
+func (a *application) loadRealSize(id realIdentity) {
+	a.rememberRealSize()
+	preset := a.set.RealSizePresets[realStopScope(id)]
+	s := &a.realTrade
+	if preset.SizeMode == "" {
+		s.SizeMode, s.Amount, s.SizePct = defaultRealSizeMode, "", defaultRealSizePct
+		return
+	}
+	s.SizeMode = preset.SizeMode
+	s.Amount = preset.Amount
+	if preset.SizeMode == "percent" {
+		if preset.SizePct > 0 {
+			s.SizePct = preset.SizePct
+		} else {
+			s.SizePct = defaultRealSizePct
+		}
+	}
+}
+
 type realTradingState struct {
 	On, ReportOpen, Writing, Querying                                                  bool
 	Config                                                                             trading.Config
@@ -66,7 +170,8 @@ type realTradingState struct {
 	Orders, History                                                                    []trading.Order
 	BalanceErr, PositionErr, OrderErr, HistoryErr, Message, MappingErr                 string
 	Updated, HistoryAt, LeverageAt                                                     time.Time
-	Pending                                                                            *realAction
+	Pending                                                                            *realAction // manual order awaiting confirmation
+	AutoPending                                                                        *realAction // strategy order awaiting submission; never shares the manual dialog
 	Editing                                                                            *trading.Position
 	identity                                                                           realIdentity
 	gen                                                                                int
@@ -193,8 +298,8 @@ func (a *application) toggleRealTrading() {
 	s.PositionSide = "net"
 	s.MarginMode = "cross"
 	s.QuantityUnit = "base"
-	s.SizeMode = defaultRealSizeMode
-	s.SizePct = defaultRealSizePct
+	// SizeMode/SizePct are restored by loadRealSize from the bound symbol's
+	// own preset (or the default when that symbol has none).
 	if cfg := id.Config; cfg.Exchange == trading.Bitget && cfg.Market == trading.Spot {
 		s.QuantityUnit = "quote"
 	}
@@ -251,6 +356,8 @@ func (a *application) bindRealIdentity(id realIdentity) {
 	s.Levels = nil
 	s.Pending = nil
 	s.Editing = nil
+	a.loadRealStops(id)
+	a.loadRealSize(id)
 	s.identity = id
 	s.Config = id.Config
 	s.Symbol = id.Symbol
@@ -307,9 +414,12 @@ func (a *application) realProfilesChanged() {
 
 func (a *application) stopRealTrading() {
 	s := &a.realTrade
+	a.rememberRealStops()
+	a.rememberRealSize()
 	s.On = false
 	s.Levels = nil
 	s.Pending = nil
+	s.AutoPending = nil
 	s.Editing = nil
 	s.ReportOpen = false
 	if s.pollStop != nil {
@@ -350,18 +460,57 @@ func (a *application) refreshRealTrading(history bool) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	// Order pages are the slowest Bitget calls (current orders, history and
+	// two plan types). Give them their own longer budget so a slow history
+	// query cannot exhaust the balance/position context and blank both
+	// tables. Writes keep their own short, separate timeouts.
+	orderCtx, orderCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	cancels := []context.CancelFunc{cancel, orderCancel}
 	s.Querying = true
-	s.queryStop = cancel
+	s.queryStop = func() {
+		for _, stop := range cancels {
+			stop()
+		}
+	}
 	needHistory := history || s.ReportOpen && time.Since(s.HistoryAt) > 15*time.Second
 	// Leverage settings change only when the user edits them at the
 	// exchange. Refresh them on an explicit refresh or once a minute so
 	// the 2s account poll does not waste rate limit.
 	loadLeverage := id.Config.Market == trading.Perpetual && (history || s.LeverageAt.IsZero() || time.Since(s.LeverageAt) > time.Minute)
+	// Resolve UI-owned run state before dispatching the network worker.
+	orderSymbols := []string{id.Symbol}
+	if id.Config.Market == trading.Perpetual {
+		seen := map[string]bool{id.Symbol: true}
+		for _, run := range a.runningAutoRuns() {
+			runID, e := a.autoIdentityFor(run)
+			if e != nil || !sameTradingAccount(runID.Config, id.Config) || runID.Symbol == "" || seen[runID.Symbol] {
+				continue
+			}
+			seen[runID.Symbol] = true
+			orderSymbols = append(orderSymbols, runID.Symbol)
+		}
+	}
 	a.spawn(func() {
+		defer orderCancel()
 		defer cancel()
 		balances, be := client.Balances(ctx)
-		positions, pe := client.Positions(ctx, id.Symbol)
-		orders, oe := client.Orders(ctx, id.Symbol, false)
+		// Perpetual positions are read across the whole account: strategy runs
+		// on other charts must see their own market's position to close it on
+		// an exit signal. The views filter by the active symbol already.
+		querySymbol := id.Symbol
+		if id.Config.Market == trading.Perpetual {
+			querySymbol = ""
+		}
+		positions, pe := client.Positions(ctx, querySymbol)
+		orders, oe := client.Orders(orderCtx, id.Symbol, false)
+		if oe == nil {
+			for _, symbol := range orderSymbols[1:] {
+				more, e := client.Orders(orderCtx, symbol, false)
+				if e == nil {
+					orders = append(orders, more...)
+				}
+			}
+		}
 		var leverages []trading.LeverageSetting
 		var le error
 		var positionMode string
@@ -373,7 +522,7 @@ func (a *application) refreshRealTrading(history bool) {
 		var hist []trading.Order
 		var he error
 		if needHistory {
-			hist, he = client.Orders(ctx, id.Symbol, true)
+			hist, he = client.Orders(orderCtx, id.Symbol, true)
 		}
 		a.post(func() {
 			if gen != s.gen || !s.On || s.identity != id {
@@ -429,11 +578,21 @@ func realError(err error) string {
 
 func (a *application) realCanWrite() bool {
 	s := &a.realTrade
-	if !s.On || s.Writing || s.GuardBusy || s.JournalErr != "" || s.MappingErr != "" || s.BalanceErr != "" || s.PositionErr != "" || s.OrderErr != "" || s.Updated.IsZero() || time.Since(s.Updated) > 12*time.Second {
+	if !a.realAccountReady() || s.MappingErr != "" {
 		return false
 	}
 	id, err := a.realIdentity()
 	return err == nil && id == s.identity
+}
+
+// realAccountReady reports whether the connected account itself can accept
+// orders, independent of which chart is active. Background strategy runs use
+// it: they trade their own market on the one connected account while the
+// toolbar's manual orders keep realCanWrite's chart check. The account's
+// Writing/Pending lock still serializes every order, auto or manual.
+func (a *application) realAccountReady() bool {
+	s := &a.realTrade
+	return s.On && !s.Writing && !s.GuardBusy && s.JournalErr == "" && s.BalanceErr == "" && s.PositionErr == "" && s.OrderErr == "" && !s.Updated.IsZero() && time.Since(s.Updated) <= 12*time.Second
 }
 
 // realEntryPositionSide returns the positionSide the exchange accepts for a
@@ -579,30 +738,74 @@ func realClientID() string {
 	return "ob" + hex.EncodeToString(b)
 }
 
+// confirmRealTrade submits the manual order waiting in the review dialog.
 func (a *application) confirmRealTrade() {
 	s := &a.realTrade
-	if s.Pending == nil || !a.realCanWrite() {
+	if s.Pending == nil {
 		return
 	}
 	action := *s.Pending
-	if action.Identity != s.identity {
+	s.Pending = nil
+	a.submitRealAction(action)
+}
+
+// confirmAutoTrade submits a strategy order from its own slot. An unconfirmed
+// manual dialog lives in Pending and must never hold up any strategy run.
+func (a *application) confirmAutoTrade() {
+	s := &a.realTrade
+	if s.AutoPending == nil {
 		return
+	}
+	action := *s.AutoPending
+	s.AutoPending = nil
+	a.submitRealAction(action)
+}
+
+// submitRealAction sends an already-reviewed action. Every failure path calls
+// fail, so one rejected order cannot stall later orders or strategy runs.
+func (a *application) submitRealAction(action realAction) {
+	s := &a.realTrade
+	// A mirrored order is reported back to its run on every failure path, so
+	// a signal that never reached the exchange is never counted as an order.
+	fail := func(msg string) {
+		s.Message = msg
+		if action.Auto && action.AutoDone != nil {
+			action.AutoDone(errors.New(msg), msg)
+		}
+	}
+	// Manual orders must match the active chart's identity. Strategy orders
+	// carry the run's own frozen account; switching the toolbar account must
+	// not retarget them. Require the account itself ready and still valid.
+	if action.Auto {
+		// A close is sized from the position itself: a failed balance query
+		// must not stop a risk-reducing exit. Entries still require the fresh
+		// balance they were sized from, and every auto order needs the frozen
+		// account to still be the one on file.
+		if !a.realTrade.On || !a.autoAccountStillValid(action.Identity.Config) ||
+			action.Kind != "close" && !a.autoAccountReady(action.Identity.Config) {
+			fail(lang.T("自动交易账户未就绪或启动时的账户已变更，订单未提交"))
+			return
+		}
+	} else {
+		if !a.realCanWrite() || action.Identity != s.identity {
+			return
+		}
 	}
 	client, err := a.tradingClient(action.Identity.Config)
 	if err != nil {
-		s.Message = err.Error()
+		fail(err.Error())
 		return
 	}
 	ext, ok := client.(entryTradingAPI)
 	if (action.Kind == "entry" || action.Kind == "protect") && !ok {
-		s.Message = lang.T("交易客户端不支持此操作")
+		fail(lang.T("交易客户端不支持此操作"))
 		return
 	}
 	intentID := ""
 	if action.Kind == "entry" {
 		action.Request.ClientID = realClientID()
 		if action.Request.ClientID == "" {
-			s.Message = lang.T("无法生成订单编号")
+			fail(lang.T("无法生成订单编号"))
 			return
 		}
 		if action.Identity.Config.Exchange == trading.Binance && (action.SL != "" || action.TP != "") {
@@ -610,12 +813,11 @@ func (a *application) confirmRealTrade() {
 			s.Journal.Intents = append(s.Journal.Intents, realProtectionIntent{Profile: trading.ProfileID(action.Identity.Config), Symbol: action.Request.Symbol, ClientID: intentID, Side: action.Request.Side, PositionSide: action.Request.PositionSide, MarginMode: action.Request.MarginMode, Amount: action.Request.Amount, SL: action.SL, TP: action.TP, Protected: "0", State: "submitting", Created: time.Now()})
 			if err := a.saveRealJournal(); err != nil {
 				s.Journal.Intents = s.Journal.Intents[:len(s.Journal.Intents)-1]
-				s.Message = err.Error()
+				fail(err.Error())
 				return
 			}
 		}
 	}
-	s.Pending = nil
 	if action.Kind == "cancel-protection" {
 		for i := range s.Journal.Intents {
 			in := &s.Journal.Intents[i]
@@ -625,9 +827,22 @@ func (a *application) confirmRealTrade() {
 			}
 		}
 		if err := a.saveRealJournal(); err != nil {
-			s.Message = err.Error()
+			fail(err.Error())
 			return
 		}
+	}
+	// Every order, including a manual one, changes the data strategy runs
+	// consume. Invalidate before dispatch so pre-write replies cannot become
+	// a fresh snapshot while the exchange is processing the order.
+	a.invalidateAutoAccount(action.Identity.Config)
+	if sameTradingAccount(s.Config, action.Identity.Config) {
+		s.gen++
+		s.Updated = time.Time{}
+		if s.queryStop != nil {
+			s.queryStop()
+			s.queryStop = nil
+		}
+		s.Querying = false
 	}
 	s.Writing = true
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -660,6 +875,7 @@ func (a *application) confirmRealTrade() {
 		a.post(func() {
 			s.Writing = false
 			s.Updated = time.Time{}
+			a.invalidateAutoAccount(action.Identity.Config)
 			s.Levels = nil
 			ids := []string{}
 			for _, o := range orders {
@@ -677,6 +893,9 @@ func (a *application) confirmRealTrade() {
 				message += " · " + strings.Join(ids, ", ")
 			}
 			s.Message = message
+			if action.Auto && action.AutoDone != nil {
+				action.AutoDone(e, message)
+			}
 			if intentID != "" {
 				for i := range s.Journal.Intents {
 					in := &s.Journal.Intents[i]

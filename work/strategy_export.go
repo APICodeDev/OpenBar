@@ -66,7 +66,7 @@ func (a *application) exportStrategyExcel() {
 func strategyReportSheets(e strategyEntry, res *pine.StrategyResult, barCount int) []xlsxSheet {
 	summary := xlsxSheet{Name: lang.T("绩效摘要"), Rows: [][]any{
 		{lang.T("指标"), lang.T("数值")},
-		{lang.T("策略"), e.kind.name},
+		{lang.T("策略"), lang.T(e.kind.name)},
 		{lang.T("初始资金"), res.InitialCapital},
 		{lang.T("最终权益"), res.Equity},
 		{lang.T("净利润"), res.NetProfit},
