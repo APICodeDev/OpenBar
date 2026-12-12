@@ -105,8 +105,6 @@ type application struct {
 	perps     []market.Ticker // every perpetual, for the search
 	perpState int             // as allState
 	others    []market.Ticker // the other exchanges' markets, for the search
-	funding   market.Funding  // the perpetual on the chart's, once in
-	fundingOf string          // whose funding is in funding
 	query     string          // what is typed in the search box
 	qb        searchBox       // the box's caret, selection and composition
 	stopWatch context.CancelFunc

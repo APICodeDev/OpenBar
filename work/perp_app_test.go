@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -260,5 +261,59 @@ func TestPerpDetailFits(t *testing.T) {
 	tt.Frame()
 	if r, ok := whole(); !ok {
 		t.Fatalf("the turnover's row cannot be scrolled to: %+v", r)
+	}
+}
+
+// Each chart keeps its own funding. With several perpetuals open, the answer
+// for one must not replace another's: that made a legend show a funding for a
+// moment and then lose it as a later chart's answer overwrote the shared slot.
+func TestFundingIsPerCell(t *testing.T) {
+	a := testApp()
+	a.setLayout("2h")
+	first, second := a.cells[0], a.cells[1]
+	posts := make(chan func(), 4)
+	a.post = func(fn func()) { posts <- fn }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"markPrice":"79953.4","lastFundingRate":"0.0001","nextFundingTime":1793260800000}`)
+	}))
+	defer srv.Close()
+	perp := market.Perp{HTTP: srv.Client(), Base: srv.URL}
+	// Two charts, two markets, each with its own feed.
+	a.on(first, func() { a.open("BTCUSDT.P", "1h") })
+	a.on(second, func() { a.open("ETHUSDT.P", "1h") })
+	f1, f2 := first.share, second.share
+	go a.followFunding(ctx, f1, perp, "BTCUSDT.P")
+	(<-posts)() // BTC's funding, posted onto f1's only chart
+	go a.followFunding(ctx, f2, perp, "ETHUSDT.P")
+	(<-posts)() // ETH's funding, must not overwrite BTC's chart
+
+	a.on(first, func() {
+		if a.fundingOf != "BTCUSDT.P" || a.funding.Rate != 0.0001 {
+			t.Fatalf("first chart lost its funding: %q %+v", a.fundingOf, a.funding)
+		}
+	})
+	a.on(second, func() {
+		if a.fundingOf != "ETHUSDT.P" || a.funding.Rate != 0.0001 {
+			t.Fatalf("second chart: %q %+v", a.fundingOf, a.funding)
+		}
+	})
+}
+
+// The application embeds the active chart's *cell: a field of its own named
+// as one of the cell's hides that chart's, and every chart then shares the
+// application's one, as funding did.
+func TestApplicationShadowsNoCellField(t *testing.T) {
+	cellType := reflect.TypeFor[cell]()
+	appType := reflect.TypeFor[application]()
+	for i := range appType.NumField() {
+		f := appType.Field(i)
+		if f.Anonymous {
+			continue
+		}
+		if _, ok := cellType.FieldByName(f.Name); ok {
+			t.Errorf("application.%s hides cell.%s", f.Name, f.Name)
+		}
 	}
 }
