@@ -636,11 +636,11 @@ if bar_index == 1
 		t.Fatalf("compile: %v", err)
 	}
 	bars := []market.Bar{
-		{T: 0, O: 100, H: 101, L: 99, C: 100},   // bar 0: queues L1 + X1
-		{T: 60, O: 100, H: 102, L: 99, C: 101},  // bar 1: fills L1 @100; queues limit L2@95 + X2@110
+		{T: 0, O: 100, H: 101, L: 99, C: 100},    // bar 0: queues L1 + X1
+		{T: 60, O: 100, H: 102, L: 99, C: 101},   // bar 1: fills L1 @100; queues limit L2@95 + X2@110
 		{T: 120, O: 101, H: 106, L: 100, C: 105}, // bar 2: X1 fills @105 (flat!), L2 still pending, X2 must survive
-		{T: 180, O: 98, H: 99, L: 94, C: 96},    // bar 3: L2 limit fills @95
-		{T: 240, O: 96, H: 112, L: 96, C: 111},  // bar 4: X2 fills @110
+		{T: 180, O: 98, H: 99, L: 94, C: 96},     // bar 3: L2 limit fills @95
+		{T: 240, O: 96, H: 112, L: 96, C: 111},   // bar 4: X2 fills @110
 	}
 	m := s.Run(nil, bars, nil, 0, Env{})
 	if m.Err != nil {
