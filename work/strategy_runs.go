@@ -1625,66 +1625,79 @@ func (a *application) autoRunEditor(t *ui.Theme, k palette, run *autoTradeRuntim
 			ui.Row().Style(mygostyle.Grow(1)).Style(mygostyle.MinWidth(0)).Style(mygostyle.Gap(8)).Style(mygostyle.Align(mygostyle.Center)).Children(controls)
 		})
 	}
-	label := a.autoAccountLabelForID(run.EditDraft.AccountID)
+	modeValue := modelValue(a, func() string {
+		if run.EditDraft.SizeMode == "fixed" {
+			return "fixed"
+		}
+		return "percent"
+	})
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(10, 12, 12, 12)).Style(mygostyle.Gap(6)).Style(mygostyle.Margin(10, 0, 4, 0)).Style(mygostyle.Background(k.field)).Style(mygostyle.Radius(8)).Children(func() {
 		ui.Text(lang.T("修改后需重新启动该策略才会生效；编辑时已停止运行。")).Style(mygostyle.FontSize(11.5)).Style(mygostyle.TextColor(t.TextMuted))
 		ui.Text(lang.T("不同账户可运行相同品种；同一账户同一品种只能有一个运行。")).Style(mygostyle.FontSize(11)).Style(mygostyle.TextColor(t.TextMuted))
 		field("API 账户", func() {
-			a.paperMenuButton(t, k, "run-account-"+run.Key, label, lang.T("选择自动交易 API 账户"), &run.AccountMenu, nil, func() {
-				ui.Column().Style(mygostyle.Width(320)).Style(mygostyle.Padding(6)).Style(mygostyle.Gap(2)).Children(func() {
-					if id := a.apiDefaultAccountID(); id != "" {
-						paperChoice(t, k, "run-account-default-"+run.Key, lang.F("API 默认账户（%s）", a.autoAccountLabelForID(id)), strings.TrimSpace(run.EditDraft.AccountID) == id, false).OnClick(func() {
-							run.EditDraft.AccountID, run.AccountMenu = id, false
-							a.publishUI()
-						})
-					}
-					for _, p := range a.realAccountProfiles() {
-						id := trading.ProfileID(p)
-						paperChoice(t, k, "run-account-"+run.Key+"-"+id, tradingProfileLabel(p), run.EditDraft.AccountID == id, false).OnClick(func() {
-							run.EditDraft.AccountID, run.AccountMenu = id, false
-							a.publishUI()
-						})
-					}
+			a.paperMenuButton(t, k, "run-account-"+run.Key,
+				modelValue(a, func() string { return a.autoAccountLabelForID(run.EditDraft.AccountID) }),
+				lang.T("选择自动交易 API 账户"), &run.AccountMenu, nil, func() {
+					ui.Column().Style(mygostyle.Width(320)).Style(mygostyle.Padding(6)).Style(mygostyle.Gap(2)).Children(func() {
+						if id := a.apiDefaultAccountID(); id != "" {
+							paperChoice(t, k, "run-account-default-"+run.Key, lang.F("API 默认账户（%s）", a.autoAccountLabelForID(id)), strings.TrimSpace(run.EditDraft.AccountID) == id, false).OnClick(func() {
+								run.EditDraft.AccountID, run.AccountMenu = id, false
+								a.publishUI()
+							})
+						}
+						for _, p := range a.realAccountProfiles() {
+							id := trading.ProfileID(p)
+							paperChoice(t, k, "run-account-"+run.Key+"-"+id, tradingProfileLabel(p), run.EditDraft.AccountID == id, false).OnClick(func() {
+								run.EditDraft.AccountID, run.AccountMenu = id, false
+								a.publishUI()
+							})
+						}
+					})
 				})
-			})
 		})
 		field("方式", func() {
 			modes := []tradeOption{{"percent", lang.T("百分比")}, {"fixed", lang.T("固定数量")}}
-			cur := "percent"
-			if run.EditDraft.SizeMode == "fixed" {
-				cur = "fixed"
-			}
-			tradeSegments(t, k, "run-size-"+run.Key, modes, cur, false, func(m string) {
-				run.EditDraft.SizeMode = m
-				a.publishUI()
-			})
-		})
-		if run.EditDraft.SizeMode == "fixed" {
-			field("数量", func() {
-				sig_run_EditDraft_Amount := ui.NewSignal(run.EditDraft.Amount)
-				ui.TextInput(sig_run_EditDraft_Amount).OnChange(func() { run.EditDraft.Amount = sig_run_EditDraft_Amount.Peek() }).Style(mygostyle.Grow(1)).Style(mygostyle.MinWidth(0)).Style(mygostyle.Height(32)).Style(mygostyle.FontSize(13)).Style(mygostyle.Background(k.field)).Key("run-amount-" + run.Key).Label(lang.T("数量"))
-			})
-		} else {
-			field("仓位", func() {
-				var opts []tradeOption
-				cur := ""
-				for _, p := range realSizes {
-					id := sizeText(p)
-					opts = append(opts, tradeOption{id, id})
-					if autoAbs(run.EditDraft.SizePct-p) < 1e-9 {
-						cur = id
-					}
-				}
-				tradeSegments(t, k, "run-pct-"+run.Key, opts, cur, false, func(picked string) {
-					for _, p := range realSizes {
-						if sizeText(p) == picked {
-							run.EditDraft.SizePct = p
-						}
-					}
+			ui.Dynamic(func() {
+				tradeSegments(t, k, "run-size-"+run.Key, modes, modeValue.Get(), false, func(m string) {
+					run.EditDraft.SizeMode = m
 					a.publishUI()
 				})
 			})
-		}
+		})
+		ui.Dynamic(func() {
+			if modeValue.Get() == "fixed" {
+				field("数量", func() {
+					sig_run_EditDraft_Amount := ui.NewSignal(run.EditDraft.Amount)
+					ui.TextInput(sig_run_EditDraft_Amount).OnChange(func() { run.EditDraft.Amount = sig_run_EditDraft_Amount.Peek() }).Style(mygostyle.Grow(1)).Style(mygostyle.MinWidth(0)).Style(mygostyle.Height(32)).Style(mygostyle.FontSize(13)).Style(mygostyle.Background(k.field)).Key("run-amount-" + run.Key).Label(lang.T("数量"))
+				})
+				return
+			}
+			field("仓位", func() {
+				var opts []tradeOption
+				for _, p := range realSizes {
+					id := sizeText(p)
+					opts = append(opts, tradeOption{id, id})
+				}
+				pctValue := modelValue(a, func() string {
+					for _, p := range realSizes {
+						if autoAbs(run.EditDraft.SizePct-p) < 1e-9 {
+							return sizeText(p)
+						}
+					}
+					return ""
+				})
+				ui.Dynamic(func() {
+					tradeSegments(t, k, "run-pct-"+run.Key, opts, pctValue.Get(), false, func(picked string) {
+						for _, p := range realSizes {
+							if sizeText(p) == picked {
+								run.EditDraft.SizePct = p
+							}
+						}
+						a.publishUI()
+					})
+				})
+			})
+		})
 		field("止损", func() {
 			sig_run_EditDraft_SL := ui.NewSignal(run.EditDraft.SL)
 			ui.TextInput(sig_run_EditDraft_SL).OnChange(func() { run.EditDraft.SL = sig_run_EditDraft_SL.Peek() }).Style(mygostyle.Grow(1)).Style(mygostyle.MinWidth(0)).Style(mygostyle.Height(32)).Style(mygostyle.FontSize(13)).Style(mygostyle.Background(k.field)).Key("run-sl-" + run.Key).Label(lang.T("止损"))
@@ -1803,86 +1816,98 @@ func (a *application) autoManagerView(t *ui.Theme, k palette) {
 	}
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(0, 28, 24, 16)).Children(func() {
 		// --- Running strategies ---
-		heading("运行中的策略", lang.F("%d 个", len(a.runningAutoRuns())), nil)
+		// Retained mode only rebuilds a subtree when a signal it read changes.
+		// The stamp covers the rows and the fields they show, so a new run,
+		// a saved account switch, or a start/stop all repaint the list.
+		runsValue := modelValue(a, func() string { return a.autoRunsViewStamp() })
+		heading("运行中的策略", "", func() {
+			ui.Text(modelValue(a, func() string { return lang.F("%d 个", len(a.runningAutoRuns())) })).Style(mygostyle.FontSize(11.5)).Style(mygostyle.TextColor(t.TextMuted))
+		})
 		sectionNote(t, "每个策略独立启停，使用各自启动时的仓位、止盈止损与账户；不同账户可运行相同品种，同一账户同一品种只能有一个运行。")
 		a.autoJournalWarning(t, k)
 
-		rows := a.allAutoRuns()
-		if len(rows) == 0 {
-			ui.Text(lang.T("暂无运行记录。在「设置」页选择策略并启动后，会显示在这里。")).Style(mygostyle.FontSize(12)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Padding(8, 0, 4, 0))
-		}
-		for _, run := range rows {
-			run := run
-			// Read counts and last activity from the persisted order log, the
-			// same source as the records tab. Session counters on the run are
-			// reset on arm/restart and would otherwise show stale 0 笔 here.
-			logOrders, logAt, logMsg := a.autoRunActivity(run)
-			ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Gap(0)).Children(func() {
-				ui.Row().Key("auto-run-" + run.Key).Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.MinHeight(44)).Style(mygostyle.Padding(6, 8)).Style(mygostyle.Gap(8)).Style(mygostyle.Align(mygostyle.Center)).Style(mygostyle.Background(k.field)).Style(mygostyle.Radius(6)).Children(func() {
-					ui.Column().Style(mygostyle.Grow(1)).Style(mygostyle.MinWidth(0)).Style(mygostyle.Gap(2)).Children(func() {
-						ui.Text(nonEmpty(run.Strategy, run.Symbol, run.Interval)).Style(mygostyle.FontSize(12.5)).Style(mygostyle.SingleLine(true))
-						ink := t.TextMuted
-						if run.On {
-							ink = k.up
-						}
-						status := a.autoRunStatus(run)
-						if run.On && run.Error == "" && run.Wait == "" && logMsg != "" {
-							status = logMsg
-						}
-						shownOrders, shownAt := run.Orders, run.LastAt
-						if logOrders > 0 {
-							shownOrders, shownAt = logOrders, logAt
-						}
-						shortStatus := lang.F("%s · %s · %s · %s", status, a.autoAccountShortLabelForID(run.AccountID),
-							lang.F("%d 笔", shownOrders), runTimeText(shownAt))
-						fullStatus := lang.F("%s · %s · %s · %s", status, a.autoAccountLabelForID(run.AccountID),
-							lang.F("%d 笔", shownOrders), runTimeText(shownAt))
-						ui.Text(shortStatus).Style(mygostyle.FontSize(10.5)).Style(mygostyle.TextColor(ink)).Style(mygostyle.SingleLine(true)).Tooltip(fullStatus)
-					})
-					ui.Button(lang.T("编辑")).Key("auto-run-edit-" + run.Key).OnClick(func() {
-						a.post(func() {
+		ui.Dynamic(func() {
+			runsValue.Get()
+			rows := a.allAutoRuns()
+			if len(rows) == 0 {
+				ui.Text(lang.T("暂无运行记录。在「设置」页选择策略并启动后，会显示在这里。")).Style(mygostyle.FontSize(12)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Padding(8, 0, 4, 0))
+			}
+			for _, run := range rows {
+				run := run
+				// Read counts and last activity from the persisted order log, the
+				// same source as the records tab. Session counters on the run are
+				// reset on arm/restart and would otherwise show stale 0 笔 here.
+				logOrders, logAt, logMsg := a.autoRunActivity(run)
+				ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Gap(0)).Children(func() {
+					ui.Row().Key("auto-run-" + run.Key).Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.MinHeight(44)).Style(mygostyle.Padding(6, 8)).Style(mygostyle.Gap(8)).Style(mygostyle.Align(mygostyle.Center)).Style(mygostyle.Background(k.field)).Style(mygostyle.Radius(6)).Children(func() {
+						ui.Column().Style(mygostyle.Grow(1)).Style(mygostyle.MinWidth(0)).Style(mygostyle.Gap(2)).Children(func() {
+							ui.Text(nonEmpty(run.Strategy, run.Symbol, run.Interval)).Style(mygostyle.FontSize(12.5)).Style(mygostyle.SingleLine(true))
+							ink := t.TextMuted
 							if run.On {
-								a.stopRun(run)
+								ink = k.up
 							}
-							run.EditDraft = a.autoSettingsFor(run)
-							run.EditMax = strconv.Itoa(run.EditDraft.MaxOrders)
-							run.EditOpen, run.AccountMenu = true, false
+							status := a.autoRunStatus(run)
+							if run.On && run.Error == "" && run.Wait == "" && logMsg != "" {
+								status = logMsg
+							}
+							shownOrders, shownAt := run.Orders, run.LastAt
+							if logOrders > 0 {
+								shownOrders, shownAt = logOrders, logAt
+							}
+							shortStatus := lang.F("%s · %s · %s · %s", status, a.autoAccountShortLabelForID(run.AccountID),
+								lang.F("%d 笔", shownOrders), runTimeText(shownAt))
+							fullStatus := lang.F("%s · %s · %s · %s", status, a.autoAccountLabelForID(run.AccountID),
+								lang.F("%d 笔", shownOrders), runTimeText(shownAt))
+							ui.Text(shortStatus).Style(mygostyle.FontSize(10.5)).Style(mygostyle.TextColor(ink)).Style(mygostyle.SingleLine(true)).Tooltip(fullStatus)
+						})
+						ui.Button(lang.T("编辑")).Key("auto-run-edit-" + run.Key).OnClick(func() {
+							a.post(func() {
+								if run.On {
+									a.stopRun(run)
+								}
+								run.EditDraft = a.autoSettingsFor(run)
+								run.EditMax = strconv.Itoa(run.EditDraft.MaxOrders)
+								run.EditOpen, run.AccountMenu = true, false
+							})
+						})
+						ui.Show(modelValue(a, func() bool { return run.On }), func() {
+							ui.Button(lang.T("停止")).Key("auto-run-stop-" + run.Key).OnClick(func() {
+								a.post(func() { a.stopRun(run) })
+							})
+						})
+						ui.Show(modelValue(a, func() bool { return !run.On }), func() {
+							ui.PrimaryButton(lang.T("启动")).Key("auto-run-start-" + run.Key).OnClick(func() {
+								a.post(func() { a.startRun(run) })
+							})
+							ui.Button(lang.T("删除")).Key("auto-run-delete-" + run.Key).OnClick(func() {
+								a.post(func() { a.deleteAutoRun(run) })
+							})
 						})
 					})
-					ui.Show(modelValue(a, func() bool { return run.On }), func() {
-						ui.Button(lang.T("停止")).Key("auto-run-stop-" + run.Key).OnClick(func() {
-							a.post(func() { a.stopRun(run) })
-						})
-					})
-					ui.Show(modelValue(a, func() bool { return !run.On }), func() {
-						ui.PrimaryButton(lang.T("启动")).Key("auto-run-start-" + run.Key).OnClick(func() {
-							a.post(func() { a.startRun(run) })
-						})
-						ui.Button(lang.T("删除")).Key("auto-run-delete-" + run.Key).OnClick(func() {
-							a.post(func() { a.deleteAutoRun(run) })
-						})
+					editValue := modelValue(a, func() bool { return run.EditOpen })
+					ui.Dynamic(func() {
+						if editValue.Get() {
+							a.autoRunEditor(t, k, run)
+						}
 					})
 				})
-				editValue := modelValue(a, func() bool { return run.EditOpen })
-				ui.Dynamic(func() {
-					if editValue.Get() {
-						a.autoRunEditor(t, k, run)
-					}
-				})
-			})
-		}
+			}
+		})
 
 		// --- Add a strategy from any chart: accounts on the left, their
 		// strategies on the right, mirroring the exchange API account layout.
 		heading("添加策略", "", nil)
 		sectionNote(t, "左侧选择 API 账户，右侧为该账户可添加的策略；不同账户可添加相同品种，同一账户同一品种只会有一个运行。")
-		candidates := a.autoCandidates()
-		accounts := a.autoCandidateAccounts()
 		accountValue := modelValue(a, func() string { return a.autoAddAccountID })
 		ivValue := modelValue(a, func() string { return a.autoAddInterval })
 		ui.Dynamic(func() {
 			accountValue.Get()
 			ivValue.Get()
+			// A newly added run removes its candidate from this list; the same
+			// stamp that rebuilds the run rows must rebuild this pane too.
+			runsValue.Get()
+			candidates := a.autoCandidates()
+			accounts := a.autoCandidateAccounts()
 			selected := strings.TrimSpace(a.autoAddAccountID)
 			valid := false
 			for _, id := range accounts {
@@ -2370,6 +2395,48 @@ func quoteCSVFields(fields []string) []string {
 // allAutoRuns returns every run known this session, primary first, then the
 // additional ones. The primary may share a key with a stored extra run; the
 // extra is skipped then.
+// autoRunsViewStamp moves whenever the manager's rows, or the identity shown
+// in them, change. Retained-mode widgets keep their first render until a
+// signal they read changes, so adding a run or saving a new account has to
+// move this value to rebuild the list and the candidate pane.
+func (a *application) autoRunsViewStamp() string {
+	var b strings.Builder
+	for _, run := range a.allAutoRuns() {
+		b.WriteString(run.Key)
+		b.WriteByte(0)
+		b.WriteString(run.Strategy)
+		b.WriteByte(0)
+		b.WriteString(run.Symbol)
+		b.WriteByte(0)
+		b.WriteString(run.Interval)
+		b.WriteByte(0)
+		b.WriteString(run.AccountID)
+		b.WriteByte(0)
+		if run.On {
+			b.WriteByte(1)
+		} else {
+			b.WriteByte(0)
+		}
+		if run.EditOpen {
+			b.WriteByte(1)
+		} else {
+			b.WriteByte(0)
+		}
+		b.WriteByte(0)
+		b.WriteString(run.LastMessage)
+		b.WriteByte(0)
+		b.WriteString(run.Error)
+		b.WriteByte(0)
+		b.WriteString(run.Wait)
+		b.WriteByte(0)
+		b.WriteString(strconv.Itoa(run.Orders))
+		b.WriteByte(0)
+		b.WriteString(runTimeText(run.LastAt))
+		b.WriteByte(1)
+	}
+	return b.String()
+}
+
 func (a *application) allAutoRuns() []*autoTradeRuntime {
 	out := []*autoTradeRuntime{}
 	if a.autoTrade.Key != "" || a.autoTrade.Strategy != "" || a.autoTrade.On {

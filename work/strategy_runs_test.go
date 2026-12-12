@@ -1740,8 +1740,19 @@ func TestAutoRunEditorSaveAndCancelRepaint(t *testing.T) {
 	if run.EditDraft.SizeMode != "fixed" {
 		t.Fatalf("size mode = %q, want fixed", run.EditDraft.SizeMode)
 	}
+	t.Logf("account menu=%v editOpen=%v has account option=%v", run.AccountMenu, run.EditOpen, tt.HasText("API 默认账户"))
+	if r, ok := tt.Find("保存"); ok {
+		t.Logf("save rect before scroll: %+v", r)
+	} else {
+		t.Log("save not found before scroll")
+	}
 	tt.Scroll(ui.Point{X: 400, Y: 400}, 0, 1200)
 	tt.Frame()
+	if r, ok := tt.Find("保存"); ok {
+		t.Logf("save rect after scroll: %+v", r)
+	} else {
+		t.Log("save not found after scroll")
+	}
 	click(t, tt, "保存")
 	if run.EditOpen {
 		t.Fatal("save left the editor open")
@@ -1751,6 +1762,71 @@ func TestAutoRunEditorSaveAndCancelRepaint(t *testing.T) {
 	}
 	if tt.HasText("修改后需重新启动该策略才会生效") {
 		t.Fatalf("editor still visible after save: %v", tt.Texts())
+	}
+}
+
+// Switching the API account in the inline editor must repaint the menu button
+// and, once saved, the account shown in the running-strategy row.
+func TestAutoRunEditorAccountSwitchRepaints(t *testing.T) {
+	a, _ := multiAuto(t)
+	cfgB := a.trading.Profiles[0]
+	cfgB.ID, cfgB.Name, cfgB.APIKey = "acct-b", "Second account", "key-b"
+	a.trading.Profiles = append(a.trading.Profiles, cfgB)
+	run := &a.autoTrade
+	run.IndID = a.set.AutoTrade.IndID
+	run.Symbol, run.Interval, run.AccountID = "BTCUSDT.P", "1h", "acct"
+	run.Key = autoRunKeyForAccount(run.IndID, run.Symbol, run.Interval, run.AccountID)
+	run.Strategy = "双均线交叉策略"
+	run.EditDraft = a.autoSettingsFor(run)
+	a.autoState().Dialog = true
+	a.autoTab = 1
+	tt := newTester(a, true)
+	tt.Frame()
+	click(t, tt, "编辑")
+	if !run.EditOpen {
+		t.Fatal("edit button did not open the editor")
+	}
+
+	click(t, tt, "acct · USDT 永续 · 实盘")
+	click(t, tt, "Second account · USDT 永续 · 实盘")
+	if run.EditDraft.AccountID != "acct-b" {
+		t.Fatalf("picked account = %q, want acct-b", run.EditDraft.AccountID)
+	}
+	if !tt.HasText("Second account · USDT 永续 · 实盘") {
+		t.Fatalf("account menu button label did not repaint: %v", tt.Texts())
+	}
+
+	tt.Scroll(ui.Point{X: 400, Y: 400}, 0, 1200)
+	tt.Frame()
+	click(t, tt, "保存")
+	if run.EditOpen {
+		t.Fatal("save left the editor open")
+	}
+	if run.AccountID != "acct-b" {
+		t.Fatalf("saved account = %q, want acct-b", run.AccountID)
+	}
+	if !tt.HasText("Second account") {
+		t.Fatalf("running row did not show the saved account: %v", tt.Texts())
+	}
+}
+
+// Adding a candidate must immediately create a row in the running list.
+func TestAddCandidateAppearsInRunList(t *testing.T) {
+	a, _ := multiAuto(t)
+	a.autoState().Dialog = true
+	a.autoTab = 1
+	tt := newTester(a, true)
+	tt.Frame()
+	before := len(a.allAutoRuns())
+	click(t, tt, "添加")
+	if got := len(a.allAutoRuns()); got != before+1 {
+		t.Fatalf("runs after add = %d, want %d", got, before+1)
+	}
+	if !tt.HasText("1 个") {
+		t.Fatalf("running count did not repaint: %v", tt.Texts())
+	}
+	if !tt.HasText("双均线交叉策略 BTCUSDT.P 1h") {
+		t.Fatalf("new run row missing: %v", tt.Texts())
 	}
 }
 

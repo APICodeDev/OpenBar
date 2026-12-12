@@ -1467,24 +1467,32 @@ func (a *application) autoDialog(t *ui.Theme, k palette) {
 						ui.Text(lang.T("模拟发送测试")).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600))
 						ui.Text(lang.T("仅发送测试消息；接收端可能执行真实交易，请勿使用交易回调地址测试")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
 						field("模拟信号", func() {
-							if at.SimKind != "exit" {
-								at.SimKind = "entry"
-							}
-							tradeSegments(t, k, "auto-sim-kind", []tradeOption{{"entry", lang.T("开仓")}, {"exit", lang.T("平仓")}}, at.SimKind, false, func(picked string) {
-								at.SimKind, at.SimPreview = picked, ""
-								a.publishUI()
+							// The segment's selected option and the preview box both
+							// read the live model. Publishing alone does not rebuild a
+							// retained-mode snapshot; a modelValue signal does.
+							simKind := modelValue(a, func() string {
+								if at.SimKind == "exit" {
+									return "exit"
+								}
+								return "entry"
+							})
+							ui.Dynamic(func() {
+								tradeSegments(t, k, "auto-sim-kind", []tradeOption{{"entry", lang.T("开仓")}, {"exit", lang.T("平仓")}}, simKind.Get(), false, func(picked string) {
+									at.SimKind, at.SimPreview = picked, ""
+									a.publishUI()
+								})
 							})
 							ui.Box().Style(mygostyle.Grow(1))
 							ui.Button(lang.T("生成预览")).Key("auto-sim-preview").Label(lang.T("生成模拟消息预览")).OnClick(func() { a.post(func() { a.buildSimSignalPreview() }) })
 							ui.PrimaryButton(lang.T("模拟发送")).Key("auto-sim-send").Label(lang.T("把预览消息发送到信号地址")).OnClick(func() { a.post(func() { a.sendSimSignal() }) })
 						})
 						field("预览内容", func() {
-							simPreviewSig := ui.NewSignal(at.SimPreview)
+							simPreviewSig := modelValue(a, func() string { return at.SimPreview })
 							ui.TextArea(simPreviewSig).OnChange(func() { at.SimPreview = simPreviewSig.Peek() }).
 								Placeholder(lang.T("点击「生成预览」按当前策略生成模拟消息，也可直接修改后发送")).Key("auto-sim-message").
 								Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(78), mygostyle.FontSize(12), mygostyle.Background(k.field)).Label(lang.T("预览内容"))
 						})
-						ui.Text(at.SimStatus).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 0, 0, 82))
+						ui.Text(modelValue(a, func() string { return at.SimStatus })).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 0, 0, 82))
 					})
 				})
 			})

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	mygostyle "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
 	"candle/market"
@@ -1214,7 +1215,6 @@ func TestAutoDialogSimSignal(t *testing.T) {
 	a.addIndicator(kindOfMust(t, "strat_ma_cross"))
 	a.set.AutoTrade.IndID = a.indicators[0].ID
 	tt := newTester(a, true)
-	tt.Resize(1320, 1500)
 	tt.Frame()
 	for _, want := range []string{"模拟发送测试", "生成预览", "模拟发送"} {
 		if !tt.HasText(want) {
@@ -1230,6 +1230,40 @@ func TestAutoDialogSimSignal(t *testing.T) {
 		t.Fatalf("send button must sit right of preview on the same row: preview=%+v send=%+v", preview, send)
 	}
 	shot(t, tt, "auto-sim-signal")
+}
+
+// Retained-mode controls keep their first snapshot unless they read a model
+// signal. A changed preview/status and a switched test signal must repaint;
+// otherwise the buttons look dead even though their callbacks ran.
+func TestAutoDialogSimControlsRepaint(t *testing.T) {
+	a := testApp()
+	a.autoState().Dialog = true
+	a.addIndicator(kindOfMust(t, "strat_ma_cross"))
+	a.set.AutoTrade.IndID = a.indicators[0].ID
+	at := a.autoState()
+	tt := newTester(a, true)
+	tt.Frame()
+
+	at.SimPreview, at.SimStatus = "preview-from-model", "status-from-model"
+	a.publishUI()
+	tt.Frame()
+	if !tt.HasText("status-from-model") {
+		t.Fatalf("sim status kept its old snapshot: %v", tt.Texts())
+	}
+
+	tt.Scroll(ui.Point{X: 400, Y: 400}, 0, 1200)
+	tt.Frame()
+	click(t, tt, "生成预览")
+	if at.SimPreview == "" {
+		t.Fatal("Generate preview button did not build a message")
+	}
+	click(t, tt, "平仓")
+	if at.SimKind != "exit" {
+		t.Fatalf("sim kind = %q, want exit", at.SimKind)
+	}
+	if at.SimPreview != "" {
+		t.Fatalf("switching signal kept stale preview: %q", at.SimPreview)
+	}
 }
 
 func TestTradeSettingsOrderConfirm(t *testing.T) {
