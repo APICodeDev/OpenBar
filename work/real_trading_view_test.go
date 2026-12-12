@@ -123,10 +123,10 @@ func TestRealTradingBarHintTooltipShowsFullMessage(t *testing.T) {
 	shot(t, tt, "real-bar-status-tooltip")
 }
 
-// When the position sits on another symbol than the chart, the order controls
-// still stay: the account's symbol is independent of the chart, and hiding the
-// form (or its 止盈止损 entry) took away the #46 fix from upstream/main. Only
-// a compact 切过去 is added; percent sizing never uses the chart's price.
+// Even when the position sits on another symbol than the chart, the whole
+// order form stays (leverage/account, size, 买入 / 卖出, 止盈止损, hint toggle):
+// those controls trade the account's symbol, not the chart's. The position
+// row keeps 平仓 only — its 止盈止损 is dropped — followed by 切过去.
 func TestRealTradingBarPositionOnOtherSymbolKeepsOrderControls(t *testing.T) {
 	a := testApp()
 	a.set.DrawTools = false
@@ -148,7 +148,7 @@ func TestRealTradingBarPositionOnOtherSymbolKeepsOrderControls(t *testing.T) {
 	tt.Resize(1320, 820)
 	tt.Frame()
 	tt.Frame()
-	for _, want := range []string{"账户杠杆 / 切换默认 API 账户", "下单数量：固定数量或可用资金百分比", "买入", "卖出", "设置下单止盈止损或修改持仓保护", "隐藏提示", "平仓", "切过去"} {
+	for _, want := range []string{"账户杠杆 / 切换默认 API 账户", "下单数量：固定数量或可用资金百分比", "买入", "卖出", "设置下单止盈止损或修改持仓保护", "隐藏提示", "切过去"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q with position on another symbol: %v", want, tt.Texts())
 		}
@@ -156,54 +156,13 @@ func TestRealTradingBarPositionOnOtherSymbolKeepsOrderControls(t *testing.T) {
 	if tt.HasText("持仓在 BTCUSDT") {
 		t.Fatalf("the cross-symbol position text should be gone: %v", tt.Texts())
 	}
+	if tt.HasText("给真实持仓设止损和止盈") {
+		t.Fatalf("position 止盈止损 must be gone next to 切过去: %v", tt.Texts())
+	}
 	shot(t, tt, "real-bar-position-other-symbol")
 }
 
-// The reported case: an ETH chart at 3000, a BTC account at 100000. Percent
-// sizing must use the account's mark price, never the ETH chart's 3000 (which
-// would size about 30× too large). The order controls stay visible; only the
-// price source changes.
-func TestRealOrderAmountIgnoresOtherChartPrice(t *testing.T) {
-	a := testApp()
-	a.set.DrawTools = false
-	a.symbol = "ETHUSDT"
-	a.bars[len(a.bars)-1].C = 3000
-	s := &a.realTrade
-	s.On = true
-	s.Symbol, s.Chart = "BTCUSDT", "BTCUSDT"
-	s.Config = trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}
-	s.Kind, s.MarginMode, s.SizeMode, s.SizePct = "market", "cross", "percent", 0.1
-	s.Updated = time.Now()
-	s.Balances = []trading.Balance{{Asset: "USDT", Total: "1000", Free: "900"}}
-	s.Positions = []trading.Position{{Symbol: "BTCUSDT", Side: "long", Amount: "1", Leverage: "10", MarkPrice: "100000"}}
-
-	if px, ok := a.livePrice(); !ok || math.Abs(px-3000) > 1e-9 {
-		t.Fatalf("test setup: chart price = %v, %v", px, ok)
-	}
-	if a.realSymbolHere() {
-		t.Fatal("the ETH chart must not be treated as the BTC account symbol")
-	}
-	// 900 * 0.1 * 10 / 100000, not the ETH chart's 3000.
-	amt, _ := a.realOrderAmount("buy", "")
-	if got := realValue(amt); got < 0.0089 || got > 0.0091 {
-		t.Fatalf("cross-symbol amount = %v (%q), want ~0.009 from BTC mark price", got, amt)
-	}
-	tt := newTester(a, true)
-	tt.Resize(1320, 820)
-	tt.Frame()
-	tt.Frame()
-	for _, want := range []string{"买入", "卖出", "下单数量：固定数量或可用资金百分比"} {
-		if !tt.HasText(want) {
-			t.Fatalf("order controls must stay on another symbol, missing %q: %v", want, tt.Texts())
-		}
-	}
-	if tt.HasText("0.300") || tt.HasText("约 900 USDT") {
-		t.Fatalf("ETH chart price leaked into the BTC sizing: %v", tt.Texts())
-	}
-}
-
-// With an open position the lane adds 平仓; 止盈止损 stays the single control
-// after 买入 / 卖出, which already edits this position's protection.
+// With an open position the lane adds 平仓 and 止盈止损, still on one line.
 func TestRealTradingBarWithPosition(t *testing.T) {
 	a := testApp()
 	a.set.DrawTools = false
@@ -227,11 +186,8 @@ func TestRealTradingBarWithPosition(t *testing.T) {
 	if !tt.HasText("平仓") {
 		t.Fatalf("no 平仓 control in %v", tt.Texts())
 	}
-	if !tt.HasText("设置下单止盈止损或修改持仓保护") {
+	if !tt.HasText("给真实持仓设止损和止盈") {
 		t.Fatalf("no 止盈止损 control in %v", tt.Texts())
-	}
-	if tt.HasText("给真实持仓设止损和止盈") {
-		t.Fatalf("duplicate 止盈止损 control next to 平仓: %v", tt.Texts())
 	}
 
 	// The chart tag shows the live PnL of the open position.
@@ -541,6 +497,26 @@ func TestRealOrderAmountModes(t *testing.T) {
 	}
 }
 
+// A chart showing another symbol must never price this account's order.
+func TestRealOrderAmountIgnoresOtherChartPrice(t *testing.T) {
+	a := testApp()
+	a.open("ETHUSDT", "1h")
+	s := &a.realTrade
+	s.Config = trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}
+	s.Symbol, s.Chart = "BTCUSDT", "BTCUSDT"
+	s.Balances = []trading.Balance{{Asset: "USDT", Total: "1000", Free: "900"}}
+	s.Positions = []trading.Position{{Symbol: "BTCUSDT", Side: "long", Amount: "1", Leverage: "10", MarkPrice: "100000"}}
+	s.SizeMode, s.SizePct = "percent", 0.1
+	amt, _ := a.realOrderAmount("buy", "")
+	// 900 * 0.1 * 10 / 100000, not the ETH chart's last price.
+	if got := realValue(amt); got < 0.0089 || got > 0.0091 {
+		t.Fatalf("cross-symbol amount = %v, want ~0.009 from BTC mark price", got)
+	}
+	if a.realSymbolHere() {
+		t.Fatal("the ETH chart must not be treated as the BTC account symbol")
+	}
+}
+
 // The statistics history is a table with a time column.
 func TestRealReportHistoryHasTimeColumn(t *testing.T) {
 	a := testApp()
@@ -771,150 +747,6 @@ func TestRealQuickStopsAndChartPresets(t *testing.T) {
 	}
 }
 
-// Entry stops belong to the symbol they were set on. Switching charts must
-// not carry another contract's price levels into the toolbar, and coming back
-// must restore what was configured for that symbol.
-func TestRealQuickStopsArePerSymbol(t *testing.T) {
-	a := testApp()
-	cfg := trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}
-	btc := realIdentity{Config: cfg, Symbol: "BTCUSDT", Chart: "BTCUSDT"}
-	eth := realIdentity{Config: cfg, Symbol: "ETHUSDT", Chart: "ETHUSDT"}
-	s := &a.realTrade
-
-	a.bindRealIdentity(btc)
-	s.SL, s.TP = "78000", "82000"
-	a.rememberRealStops()
-
-	a.bindRealIdentity(eth)
-	if s.SL != "" || s.TP != "" {
-		t.Fatalf("ETH inherited BTC stops: sl=%q tp=%q", s.SL, s.TP)
-	}
-	s.SL, s.TP = "3100", "3400"
-	a.rememberRealStops()
-
-	a.bindRealIdentity(btc)
-	if s.SL != "78000" || s.TP != "82000" {
-		t.Fatalf("BTC stops after returning = %q / %q, want 78000 / 82000", s.SL, s.TP)
-	}
-	a.bindRealIdentity(eth)
-	if s.SL != "3100" || s.TP != "3400" {
-		t.Fatalf("ETH stops after returning = %q / %q, want 3100 / 3400", s.SL, s.TP)
-	}
-
-	// Another venue's same native symbol starts blank instead of borrowing
-	// the levels set on Binance.
-	bitget := realIdentity{Config: trading.Config{Exchange: trading.Bitget, Market: trading.Perpetual}, Symbol: "BTCUSDT", Chart: "BITGET:BTCUSDT.P"}
-	a.bindRealIdentity(bitget)
-	if s.SL != "" || s.TP != "" {
-		t.Fatalf("Bitget BTC inherited Binance stops: sl=%q tp=%q", s.SL, s.TP)
-	}
-
-	// Clearing one symbol leaves the others intact.
-	a.bindRealIdentity(btc)
-	s.SL, s.TP = "", ""
-	a.rememberRealStops()
-	a.bindRealIdentity(eth)
-	if s.SL != "3100" || s.TP != "3400" {
-		t.Fatalf("clearing BTC changed ETH stops: %q / %q", s.SL, s.TP)
-	}
-}
-
-func TestRealQuickStopsPersistPerSymbol(t *testing.T) {
-	a := testApp()
-	a.file = filepath.Join(t.TempDir(), "settings.json")
-	id := realIdentity{Config: trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}, Symbol: "BTCUSDT", Chart: "BTCUSDT"}
-
-	a.bindRealIdentity(id)
-	a.realTrade.SL, a.realTrade.TP = "78000", "82000"
-	a.save()
-
-	key := realStopScope(id)
-	got := loadSettings(a.file).RealStopPresets[key]
-	if got.SL != "78000" || got.TP != "82000" {
-		t.Fatalf("saved stops for %q = %+v", key, got)
-	}
-}
-
-func TestRealQuickSizesArePerSymbol(t *testing.T) {
-	a := testApp()
-	cfg := trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}
-	btc := realIdentity{Config: cfg, Symbol: "BTCUSDT", Chart: "BTCUSDT"}
-	eth := realIdentity{Config: cfg, Symbol: "ETHUSDT", Chart: "ETHUSDT"}
-	s := &a.realTrade
-
-	a.bindRealIdentity(btc)
-	s.SizeMode, s.Amount, s.SizePct = "fixed", "0.01", 0.25
-	a.rememberRealSize()
-
-	a.bindRealIdentity(eth)
-	if s.SizeMode != defaultRealSizeMode || s.Amount != "" || s.SizePct != defaultRealSizePct {
-		t.Fatalf("ETH inherited BTC size: mode=%q amount=%q pct=%v", s.SizeMode, s.Amount, s.SizePct)
-	}
-	s.SizeMode, s.Amount, s.SizePct = "fixed", "5", 0.5
-	a.rememberRealSize()
-
-	a.bindRealIdentity(btc)
-	if s.SizeMode != "fixed" || s.Amount != "0.01" {
-		t.Fatalf("BTC size after returning = %q / %q / %v, want fixed / 0.01", s.SizeMode, s.Amount, s.SizePct)
-	}
-	a.bindRealIdentity(eth)
-	if s.SizeMode != "fixed" || s.Amount != "5" {
-		t.Fatalf("ETH size after returning = %q / %q / %v, want fixed / 5", s.SizeMode, s.Amount, s.SizePct)
-	}
-
-	// Another venue's same native symbol starts at the default instead of
-	// borrowing the quantity configured on Binance.
-	bitget := realIdentity{Config: trading.Config{Exchange: trading.Bitget, Market: trading.Perpetual}, Symbol: "BTCUSDT", Chart: "BITGET:BTCUSDT.P"}
-	a.bindRealIdentity(bitget)
-	if s.SizeMode != defaultRealSizeMode || s.Amount != "" || s.SizePct != defaultRealSizePct {
-		t.Fatalf("Bitget BTC inherited Binance size: mode=%q amount=%q pct=%v", s.SizeMode, s.Amount, s.SizePct)
-	}
-
-	// Reverting one symbol to the default leaves the others intact.
-	a.bindRealIdentity(btc)
-	s.SizeMode, s.Amount, s.SizePct = "percent", "", 0.5
-	a.rememberRealSize()
-	a.bindRealIdentity(eth)
-	if s.SizeMode != "fixed" || s.Amount != "5" {
-		t.Fatalf("resetting BTC changed ETH size: %q / %q / %v", s.SizeMode, s.Amount, s.SizePct)
-	}
-}
-
-func TestRealQuickSizesPersistPerSymbol(t *testing.T) {
-	a := testApp()
-	a.file = filepath.Join(t.TempDir(), "settings.json")
-	id := realIdentity{Config: trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}, Symbol: "BTCUSDT", Chart: "BTCUSDT"}
-
-	a.bindRealIdentity(id)
-	a.realTrade.SizeMode, a.realTrade.Amount, a.realTrade.SizePct = "fixed", "0.002", 0.8
-	a.save()
-
-	key := realStopScope(id)
-	got := loadSettings(a.file).RealSizePresets[key]
-	if got.SizeMode != "fixed" || got.Amount != "0.002" || got.SizePct != 0.8 {
-		t.Fatalf("saved size for %q = %+v", key, got)
-	}
-}
-
-func TestRealTradingRestoresSizeAfterRestart(t *testing.T) {
-	a := testApp()
-	a.trading.Profiles = []trading.Config{{
-		ID: "test", Name: "test", Default: true,
-		Exchange: trading.Binance, Market: trading.Spot,
-		APIKey: "key", Secret: "secret",
-	}}
-	a.toggleRealTrading()
-	if !a.realTrade.On {
-		t.Fatalf("test setup: real trading did not open: %q", a.realTrade.Message)
-	}
-	a.realTrade.SizeMode, a.realTrade.Amount = "fixed", "0.002"
-	a.stopRealTrading()
-	a.toggleRealTrading()
-	if a.realTrade.SizeMode != "fixed" || a.realTrade.Amount != "0.002" {
-		t.Fatalf("size after restart = %q / %q, want fixed / 0.002", a.realTrade.SizeMode, a.realTrade.Amount)
-	}
-}
-
 func TestRealHistorySortedNewestFirst(t *testing.T) {
 	orders := []trading.Order{
 		{ID: "old", Time: "1700000000000"},
@@ -1042,67 +874,6 @@ func TestRealTradingBarDraggable(t *testing.T) {
 	}
 }
 
-// The live bar floats over the chart like the paper bar: its grip can drop it
-// anywhere in the window, flush against the price axis on the right and the
-// chart edges on the left/top. It used to reserve a fixed 900px lane, so the
-// content-sized bar could never reach the right edge (a dead strip remained).
-func TestRealTradingBarMovesAnywhere(t *testing.T) {
-	a := testApp()
-	a.file = filepath.Join(t.TempDir(), "settings.json")
-	a.set.DrawTools = false
-	s := &a.realTrade
-	s.On = true
-	s.Symbol, s.Chart = "BTCUSDT", "BTCUSDT"
-	s.Config = trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}
-	s.Kind, s.Amount = "market", "0.001"
-	s.Updated = time.Now()
-	s.Balances = []trading.Balance{{Asset: "USDT", Total: "1000", Free: "900"}}
-
-	tt := newTester(a, true)
-	tt.Resize(1320, 820)
-	tt.Frame()
-	tt.Frame()
-	drag := func(dx, dy float32) {
-		g, ok := tt.Find("拖动真实交易工具栏")
-		if !ok {
-			t.Fatal("no drag grip on the live bar")
-		}
-		x0, y0 := center(g)
-		tt.MoveTo(testPoint(x0, y0))
-		tt.Frame()
-		tt.Press(testPoint(x0, y0), 0)
-		tt.Frame()
-		for k := float32(1); k <= 10; k++ {
-			tt.MoveTo(testPoint(x0+dx*k/10, y0+dy*k/10))
-			tt.Frame()
-		}
-		tt.Release(testPoint(x0+dx, y0+dy))
-		tt.Frame()
-		tt.Frame()
-	}
-
-	// Pull far to the bottom-right: the bar's right edge reaches the price
-	// axis and its bottom edge the time axis, with no dead strip.
-	drag(3000, 3000)
-	bar, _ := tt.Find("真实交易工具栏")
-	if got := bar.X + bar.W; abs32(got-(chartLeft(a)+a.plotW)) > 2 {
-		t.Fatalf("bar right edge = %.1f, want price axis at %.1f", got, chartLeft(a)+a.plotW)
-	}
-	if a.set.RealBarX <= 0.5 || a.set.RealBarY < 1 {
-		t.Fatalf("drag to bottom-right not persisted: %v, %v", a.set.RealBarX, a.set.RealBarY)
-	}
-	if got := loadSettings(a.file); got.RealBarX != a.set.RealBarX || got.RealBarY != a.set.RealBarY {
-		t.Fatalf("position not saved: %v, %v", got.RealBarX, got.RealBarY)
-	}
-
-	// Pull far to the top-left: it reaches the chart's top-left corner.
-	drag(-6000, -6000)
-	bar, _ = tt.Find("真实交易工具栏")
-	if abs32(bar.X-chartLeft(a)) > 2 || abs32(bar.Y-chartTop(a)) > 2 {
-		t.Fatalf("bar pulled to top-left sits at %.1f, %.1f, want %.1f, %.1f", bar.X, bar.Y, chartLeft(a), chartTop(a))
-	}
-}
-
 // The bar is a single line now: the old status line moved to the right of
 // the controls, so its height stays within one lane.
 func TestRealTradingBarSingleLine(t *testing.T) {
@@ -1129,37 +900,6 @@ func TestRealTradingBarSingleLine(t *testing.T) {
 	}
 	if !tt.HasText("15:") && !tt.HasText("刷新") {
 		t.Fatalf("status/refresh missing from the bar: %v", tt.Texts())
-	}
-}
-
-// The bar fits its controls: no dead empty patch on the right. It used to use
-// a fixed 900px lane, leaving ~170px of bare background after the last button.
-func TestRealTradingBarFitsContent(t *testing.T) {
-	a := testApp()
-	a.set.DrawTools = false
-	s := &a.realTrade
-	s.On = true
-	s.Symbol, s.Chart = "BTCUSDT", "BTCUSDT"
-	s.Config = trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}
-	s.Kind, s.Amount = "market", "0.001"
-	s.Updated = time.Now()
-	s.Balances = []trading.Balance{{Asset: "USDT", Total: "1000", Free: "900"}}
-
-	tt := newTester(a, true)
-	tt.Resize(1320, 820)
-	tt.Frame()
-	tt.Frame()
-	bar, ok := tt.Find("真实交易工具栏")
-	if !ok {
-		t.Fatal("no live bar")
-	}
-	off, ok := tt.Find("关闭真实交易")
-	if !ok {
-		t.Fatal("no close button on the live bar")
-	}
-	gap := (bar.X + bar.W) - (off.X + off.W)
-	if gap > 16 {
-		t.Fatalf("bar leaves %.0fpx empty after the last control; want it to fit content", gap)
 	}
 }
 
@@ -1339,58 +1079,5 @@ func TestRealReportEmptyProfileNoOrphanBullets(t *testing.T) {
 	}
 	if got := realProfileLabel(trading.Config{Exchange: trading.Binance, Market: trading.Spot, Demo: true}); strings.Contains(got, "binance") || strings.Contains(got, "spot") {
 		t.Fatalf("realProfileLabel exposed raw keys: %q", got)
-	}
-}
-
-// The live bar fits its controls instead of stretching across the plot: on a
-// wide chart it leaves no empty band to the right of the last button.
-func TestRealTradingBarFitsItsControls(t *testing.T) {
-	a := testApp()
-	a.set.DrawTools = false
-	s := &a.realTrade
-	s.On = true
-	s.Symbol, s.Chart = "BTCUSDT", "BTCUSDT"
-	s.Config = trading.Config{Exchange: trading.Binance, Market: trading.Spot}
-	s.Kind, s.Amount = "market", "0.001"
-	s.Updated = time.Now()
-	s.Balances = []trading.Balance{{Asset: "USDT", Total: "1000", Free: "900"}}
-
-	tt := newTester(a, true)
-	tt.Resize(1440, 820)
-	tt.Frame()
-	tt.Frame()
-	bar := findBounds(t, tt, "真实交易工具栏")
-	off := findBounds(t, tt, "关闭真实交易")
-	if bar.W <= 0 || off.X+off.W > bar.X+bar.W {
-		t.Fatalf("bar does not fit its last control: bar=%+v off=%+v", bar, off)
-	}
-	// The old fixed bar spanned min(1060, plotW-20); the content-sized bar
-	// should be noticeably narrower on a wide chart.
-	if bar.W > 900 {
-		t.Fatalf("bar still stretches across the plot: width=%.0f", bar.W)
-	}
-}
-
-// A failed order query must not present an empty exchange book as "没有订单".
-func TestRealReportShowsQueryErrorInsteadOfEmptyBook(t *testing.T) {
-	a := testApp()
-	s := &a.realTrade
-	s.On = true
-	s.ReportOpen = true
-	s.Symbol, s.Chart = "BTCUSDT", "BTCUSDT"
-	s.Config = trading.Config{Exchange: trading.Bitget, Market: trading.Perpetual}
-	s.Balances = []trading.Balance{{Asset: "USDT", Total: "100", Free: "100"}}
-	s.OrderErr = "Exchange request failed: context deadline exceeded"
-	s.HistoryErr = "Exchange request failed: context deadline exceeded"
-
-	tt := newTester(a, true)
-	tt.Resize(1320, 900)
-	tt.Frame()
-	tt.Frame()
-	if !tt.HasText("查询失败，点刷新重试") {
-		t.Fatalf("query error not shown in empty tables: %v", tt.Texts())
-	}
-	if tt.HasText("没有订单") {
-		t.Fatalf("failed query shown as an empty book: %v", tt.Texts())
 	}
 }

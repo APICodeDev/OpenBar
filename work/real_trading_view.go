@@ -177,9 +177,8 @@ func (a *application) realOrderAmount(side, price string) (string, string) {
 		return amount, lang.F("按可用余额 %s × %s 估算的计价币金额", sizeText(pct), leverageText(lev))
 	}
 	px := realValue(price)
-	// The chart's last close is only this account symbol's price when the
-	// chart actually shows it. Otherwise ETH's price would size a BTC order
-	// thirty times too large.
+	// A chart on another symbol must not price this account's order: ETH's
+	// 3000 would size a BTC order about thirty times too large.
 	if px <= 0 && a.realSymbolHere() {
 		if p, ok := a.livePrice(); ok {
 			px = p
@@ -211,15 +210,7 @@ func (a *application) realOrderAmount(side, price string) (string, string) {
 		case trading.ErrBelowNotional:
 			return "", lang.F("按百分比估算的名义金额 %s USDT 低于交易所最低 %s USDT，请提高百分比或改用固定数量", a.realMoney(notional), a.realMoney(sp.MinValue(px)))
 		}
-		marginMode := s.MarginMode
-		if marginMode == "" {
-			marginMode = s.Config.AccountMode
-		}
-		if marginMode == "" {
-			marginMode = "cross"
-		}
-		freeLabel := balanceModeLabel(s.Balances, a.realQuote(), marginMode)
-		return amount, lang.F("%s%s %s × %s × 杠杆 %s ÷ 市价估算为 %s %s（约 %s）", lang.T("按"), freeLabel, a.realMoney(free), sizeText(pct), leverageText(lev), amount, unit, a.realMoney(notional))
+		return amount, lang.F("%s 可用 %s × %s × 杠杆 %s ÷ 市价估算为 %s %s（约 %s）", lang.T("按"), a.realMoney(free), sizeText(pct), leverageText(lev), amount, unit, a.realMoney(notional))
 	}
 	amount := floorText(free * pct * lev / px)
 	return amount, lang.F("%s 可用 %s × %s × 杠杆 %s ÷ 市价估算为 %s %s", lang.T("按"), a.realMoney(free), sizeText(pct), leverageText(lev), amount, lang.T("基础币"))
@@ -289,7 +280,7 @@ func (a *application) realStatusShort() string {
 
 // realBarSize returns the toolbar's width and its one-line height.
 func realBarSize(chart ui.Size) (float32, float32) {
-	return max(float32(320), min(float32(900), chart.Width-axisW-20)), 40
+	return max(float32(320), min(float32(1060), chart.Width-axisW-20)), 40
 }
 
 // realBarRoom is how far the bar's top-left can travel across and down the
@@ -392,79 +383,73 @@ func (a *application) buildRealTradingBar(t *ui.Theme, k palette, size ui.Size) 
 	a.syncRealIdentity()
 	width, _ := realBarSize(size)
 	compact := width < 900
-	// Float the bar exactly like the paper/replay bars: the elastic lane puts
-	// its real width into the drag range, so it can be dropped anywhere in the
-	// window, including flush against the price and time axes. When paper
-	// trading is also on, keep the old 54px lift so the two do not stack.
-	a.floatingBar(t, k, "real", &a.set.RealBarX, &a.set.RealBarY, lang.T("拖动真实交易工具栏"), func(grip func()) {
-		ui.Column().Key("real-trading-bar").Style(mygostyle.MaxWidth(width), mygostyle.Padding(0, 6), mygostyle.Radius(8), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.accent.Alpha(0.6)), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: mygostyle.RGBA(0, 0, 0, 0.25)})).Label(lang.T("真实交易工具栏")).Children(func() {
-			ui.Row().Style(mygostyle.Height(40), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center)).Children(func() {
-				grip()
+	ui.Column().Key("real-trading-bar").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(modelValue(a, func() float32 { x, _ := a.realBarAt(size); return x })), mygostyle.Top(modelValue(a, func() float32 { _, y := a.realBarAt(size); return y })), mygostyle.Width(width), mygostyle.Padding(0, 6), mygostyle.Radius(8), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.accent.Alpha(0.6)), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: mygostyle.RGBA(0, 0, 0, 0.25)})).Label(lang.T("真实交易工具栏")).Children(func() {
+		ui.Row().Style(mygostyle.Height(40), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center)).Children(func() {
+			a.dragGrip(t, k, "real-bar-grip", lang.T("拖动真实交易工具栏"), lang.T("按住拖动工具栏"), 14, 30, 13, func(dx, dy float32) { a.moveRealBar(size, dx, dy) })
 
-				tradeRegion(a, func() realAccountPillState {
-					side := ""
-					if pos := a.realAnyPosition(); pos != nil {
-						side = pos.Side
-					}
-					_, _, pnl := a.realBalance()
-					return realAccountPillState{a.realMoneyShort(), pnl, a.realTrade.ReportOpen, side}
-				}, func() { a.realAccountPill(t, k, compact) })
-				replayDivider(k, compact)
-				// The order controls always stay: leverage/account, size %, 买入 /
-				// 卖出, 止盈止损 and the hint toggle work on the account's symbol
-				// (s.Symbol) even when the chart shows a different one. When the
-				// position lives on another symbol, show only a compact 切过去
-				// button instead of replacing the whole order form.
-				a.realOrderControls(t, k, compact)
-				if a.realHasPosition() {
-					replayDivider(k, compact)
-					// When the position lives on another symbol, only 平仓 stays
-					// next to 切过去: the position's 止盈止损 is dropped here.
-					a.realPositionControls(t, k, compact)
+			tradeRegion(a, func() realAccountPillState {
+				side := ""
+				if pos := a.realAnyPosition(); pos != nil {
+					side = pos.Side
 				}
-				if !a.realHere() {
-					replayDivider(k, compact)
-					a.replayIconButton(t, k, "real-goto", "切过去", "切到持仓的品种", replayIcon, false, true).OnClick(func() {
-						defer a.publishUI()
-						a.realGoto()
-					})
-				}
-				// The former second line, abbreviated and moved to the right of
-				// the first: a message takes precedence over the terse status. A
-				// hover tip shows the whole text above the bar, since this line
-				// is clipped to keep the toolbar on one row.
+				_, _, pnl := a.realBalance()
+				return realAccountPillState{a.realMoneyShort(), pnl, a.realTrade.ReportOpen, side}
+			}, func() { a.realAccountPill(t, k, compact) })
+			replayDivider(k, compact)
+			// The order controls always stay: leverage/account, size %, 买入 /
+			// 卖出, 止盈止损 and the hint toggle work on the account's symbol
+			// (s.Symbol) even when the chart shows a different one. When the
+			// position lives on another symbol, show only a compact 切过去
+			// button instead of replacing the whole order form.
+			a.realOrderControls(t, k, compact)
+			if a.realHasPosition() {
 				replayDivider(k, compact)
-				tradeRegion(a, func() realStatusState {
-					return realStatusState{a.realStatusShort(), s.Message, s.Writing || s.Querying}
-				}, func() {
-					status, ink := a.realStatusShort(), t.TextMuted
-					if s.Message != "" {
-						status, ink = s.Message, k.accent
-					}
-					realHintText(t, k, "real-status-hint", status, 10.5, 95, ink)
-					a.replayIconButton(t, k, "real-refresh", "刷新", "刷新真实账户", refreshIcon, s.Querying || s.Writing, true).OnClick(func() {
-						defer a.publishUI()
-						a.refreshRealTrading(true)
-					})
-				})
+				// When the position lives on another symbol, only 平仓 stays
+				// next to 切过去: the position's 止盈止损 is dropped here.
+				a.realPositionControls(t, k, compact, a.realHere())
+			}
+			if !a.realHere() {
 				replayDivider(k, compact)
-				at := a.autoState()
-				tradeRegion(a, func() autoBarStatus { return autoBarStatus{at.On, at.Orders, at.LastMessage} }, func() {
-					autoLabel := lang.T("策略自动")
-					autoTip := lang.T("设置策略信号自动下单与通知")
-					if at.On {
-						autoLabel = lang.F("自动 %d", at.Orders)
-						autoTip = at.LastMessage
-					}
-					a.replayTextButton(t, k, "real-auto", autoLabel, autoTip, strategyIcon, compact, func() {
-						at.Dialog = true
-						a.publishUI()
-					})
-				})
-				a.replayIconButton(t, k, "real-off", "关闭真实交易", "关闭真实交易工具栏", clearIcon, s.Writing, compact).OnClick(func() {
+				a.replayIconButton(t, k, "real-goto", "切过去", "切到持仓的品种", replayIcon, false, true).OnClick(func() {
 					defer a.publishUI()
-					a.stopRealTrading()
+					a.realGoto()
 				})
+			}
+			// The former second line, abbreviated and moved to the right of
+			// the first: a message takes precedence over the terse status. A
+			// hover tip shows the whole text above the bar, since this line
+			// is clipped to keep the toolbar on one row.
+			replayDivider(k, compact)
+			tradeRegion(a, func() realStatusState {
+				return realStatusState{a.realStatusShort(), s.Message, s.Writing || s.Querying}
+			}, func() {
+				status, ink := a.realStatusShort(), t.TextMuted
+				if s.Message != "" {
+					status, ink = s.Message, k.accent
+				}
+				realHintText(t, k, "real-status-hint", status, 10.5, 95, ink)
+				a.replayIconButton(t, k, "real-refresh", "刷新", "刷新真实账户", refreshIcon, s.Querying || s.Writing, true).OnClick(func() {
+					defer a.publishUI()
+					a.refreshRealTrading(true)
+				})
+			})
+			replayDivider(k, compact)
+			at := a.autoState()
+			tradeRegion(a, func() autoBarStatus { return autoBarStatus{at.On, at.Orders, at.LastMessage} }, func() {
+				autoLabel := lang.T("策略自动")
+				autoTip := lang.T("设置策略信号自动下单与通知")
+				if at.On {
+					autoLabel = lang.F("自动 %d", at.Orders)
+					autoTip = at.LastMessage
+				}
+				a.replayTextButton(t, k, "real-auto", autoLabel, autoTip, strategyIcon, compact, func() {
+					at.Dialog = true
+					a.publishUI()
+				})
+			})
+			a.replayIconButton(t, k, "real-off", "关闭真实交易", "关闭真实交易工具栏", clearIcon, s.Writing, compact).OnClick(func() {
+				defer a.publishUI()
+				a.stopRealTrading()
 			})
 		})
 	})
@@ -518,9 +503,8 @@ func (a *application) realMoneyShort() string {
 	return formatWholeUSD(balance)
 }
 
-// realSymbolHere reports whether the chart shows the account's symbol. Order
-// controls are only safe there: both percent sizing and the limit prefill
-// take their price from the chart, which is a different market elsewhere.
+// realSymbolHere reports whether the chart actually shows the account's
+// symbol. The chart's price may only be used for sizing/prefill when it does.
 func (a *application) realSymbolHere() bool {
 	s := &a.realTrade
 	chart := s.Chart
@@ -635,7 +619,6 @@ func (a *application) realOrderControls(t *ui.Theme, k palette, compact bool) {
 							Placeholder(lang.T("不设")).Key(in.key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(28), mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"), mygostyle.Background(k.bg)).Label(lang.T(in.name)).ReadOnly(s.Writing)
 					})
 				}
-				ui.Text(lang.T("按交易所与标的分别保存；切换标的不会沿用，切回同一标的会恢复。")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 			}
 		})
 	})
@@ -661,7 +644,6 @@ func (a *application) realOrderControls(t *ui.Theme, k palette, compact bool) {
 					a.setPopup(&s.SizeMenu, false)
 				})
 			}
-			ui.Text(lang.T("按交易所与标的分别保存；切换标的不会沿用，切回同一标的会恢复。")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 		})
 	})
 	if s.SizeMode == "fixed" {
@@ -814,9 +796,10 @@ func (a *application) realOrdersMenu(t *ui.Theme, k palette) {
 	})
 }
 
-// realPositionControls offers 平仓 only. The one 止盈止损 control sits after
-// the entry buttons, shared by the toolbar's order form and the current position.
-func (a *application) realPositionControls(t *ui.Theme, k palette, compact bool) {
+// realPositionControls closes the position and, when showStops is set, offers
+// its 止盈止损. A position on another chart symbol keeps 平仓 and 切过去 only.
+func (a *application) realPositionControls(t *ui.Theme, k palette, compact, showStops bool) {
+	s := &a.realTrade
 	if a.realAnyPosition() == nil {
 		return
 	}
@@ -825,6 +808,52 @@ func (a *application) realPositionControls(t *ui.Theme, k palette, compact bool)
 			a.reviewRealPositionUI("close", *current)
 		}
 		a.publishUI()
+	})
+	if !showStops {
+		return
+	}
+	stops := modelValue(a, func() string {
+		label := lang.T("止盈止损")
+		if current := a.realAnyPosition(); current != nil {
+			for _, order := range s.Orders {
+				if realProtectiveOrder(order, *current) {
+					return label + " ✓"
+				}
+			}
+		}
+		return label
+	})
+	a.paperMenuButton(t, k, "real-stops", stops, lang.T("给真实持仓设止损和止盈"), &s.Stops, func() {
+		if current := a.realAnyPosition(); current != nil {
+			a.editRealStops(*current)
+		}
+	}, func() {
+		ui.Column().Style(mygostyle.Width(220), mygostyle.Padding(10), mygostyle.Gap(8)).Children(func() {
+			for _, in := range []struct {
+				key, name string
+				text      *string
+			}{{"real-sl", "止损", &s.SL}, {"real-tp", "止盈", &s.TP}} {
+				ui.Text(lang.T(in.name)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
+				textValue := ui.NewSignal(*in.text)
+				ui.TextInput(textValue).OnChange(func() { *in.text = textValue.Peek(); a.publishUI() }).
+					Placeholder(lang.T("不设")).Key(in.key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.FontSize(13), mygostyle.FontFeatures("tnum"), mygostyle.Background(k.field)).
+					Label(lang.T(in.name)).ReadOnly(s.Writing)
+			}
+			ui.PrimaryButton(lang.T("设置")).Key("real-stops-set").OnClick(func() {
+				defer a.publishUI()
+				if current := a.realAnyPosition(); current != nil {
+					a.reviewRealPositionUI("protect", *current)
+				}
+				a.setPopup(&s.Stops, false)
+			})
+			ui.Button(lang.T("移除全部止盈止损")).Key("real-stops-clear").OnClick(func() {
+				defer a.publishUI()
+				if current := a.realAnyPosition(); current != nil {
+					a.reviewRealPositionUI("cancel-protection", *current)
+				}
+				a.setPopup(&s.Stops, false)
+			})
+		})
 	})
 }
 
@@ -1128,7 +1157,6 @@ func (a *application) editRealStops(p trading.Position) {
 			}
 		}
 	}
-	a.rememberRealStops()
 	copy := p
 	s.Editing = &copy
 }
@@ -1278,7 +1306,7 @@ func (a *application) buildRealTradingDialog(t *ui.Theme, k palette) {
 						}
 						// Order tables mirror the paper account's 成交记录: a labeled
 						// header with divider, then rows with a tinted direction chip.
-						orderTable := func(title string, orders []trading.Order, errText string, cancellable, showPnL bool) {
+						orderTable := func(title string, orders []trading.Order, cancellable, showPnL bool) {
 							ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 								ui.Text(lang.T(title)).Style(mygostyle.FontSize(12.5), mygostyle.FontWeight(600), mygostyle.SingleLine(true))
 								ui.Text(strconv.Itoa(len(orders))).Style(mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
@@ -1298,14 +1326,8 @@ func (a *application) buildRealTradingDialog(t *ui.Theme, k palette) {
 								}
 							})
 							if len(orders) == 0 {
-								// A failed query is not an empty book: say so instead of
-								// presenting a timeout as "没有订单".
-								empty, ink := lang.T("没有订单"), t.TextMuted
-								if errText != "" {
-									empty, ink = lang.T("查询失败，点刷新重试"), k.down
-								}
 								ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(18, 0), mygostyle.Align(mygostyle.Center)).Children(func() {
-									ui.Text(empty).Style(mygostyle.FontSize(12), mygostyle.TextColor(ink), mygostyle.TextAlign(mygostyle.Center))
+									ui.Text(lang.T("没有订单")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.TextAlign(mygostyle.Center))
 								})
 								return
 							}
@@ -1359,11 +1381,11 @@ func (a *application) buildRealTradingDialog(t *ui.Theme, k palette) {
 								}
 							})
 						}
-						orderTable("当前委托", s.Orders, s.OrderErr, true, false)
+						orderTable("当前委托", s.Orders, true, false)
 						if s.HistoryErr != "" {
 							ui.Text(s.HistoryErr).Style(mygostyle.TextColor(k.down), mygostyle.FontSize(12))
 						}
-						orderTable("交易所订单记录", sortedRealHistoryDesc(s.History), s.HistoryErr, false, true)
+						orderTable("交易所订单记录", sortedRealHistoryDesc(s.History), false, true)
 						for _, in := range s.Journal.Intents {
 							if in.State == "complete" || in.State == "rejected" {
 								continue

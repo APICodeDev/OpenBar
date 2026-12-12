@@ -132,7 +132,7 @@ func (a *application) dragGrip(t *ui.Theme, k palette, key, label, tip string, w
 // so it keeps its spot as its controls come and go; what they took is the
 // room a drag moves it in. bar lays the bar out, putting grip, its handle
 // labelled label, first.
-func (a *application) floatingBar(t *ui.Theme, k palette, key string, fx, fy *float64, label string, bar func(grip func()), laneBottom ...func() float32) {
+func (a *application) floatingBar(t *ui.Theme, k palette, key string, fx, fy *float64, label string, bar func(grip func())) {
 	pos := ui.NewSignal(ui.Point{X: float32(*fx), Y: float32(*fy)})
 	var left, right, top, bottom ui.Element
 	grip := func() {
@@ -142,11 +142,7 @@ func (a *application) floatingBar(t *ui.Theme, k palette, key string, fx, fy *fl
 			pos.Set(ui.Point{X: float32(*fx), Y: float32(*fy)})
 		})
 	}
-	bottomEdge := func() float32 { return timeH + 12 }
-	if len(laneBottom) > 0 && laneBottom[0] != nil {
-		bottomEdge = laneBottom[0]
-	}
-	ui.Column().Key(key+"-lane").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(axisW), s.Bottom(bottomEdge)).PassThrough(true).Children(func() {
+	ui.Column().Key(key+"-lane").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(axisW), s.Bottom(timeH+12)).PassThrough(true).Children(func() {
 		top = ui.Box().Key(key + "-top").Style(s.Grow(func() float32 { return pos.Get().Y })).PassThrough(true)
 		ui.Row().Key(key + "-row").PassThrough(true).Children(func() {
 			left = ui.Box().Key(key + "-left").Style(s.Grow(func() float32 { return pos.Get().X })).PassThrough(true)
