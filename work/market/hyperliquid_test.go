@@ -72,14 +72,6 @@ func TestHyperliquidExchangeOf(t *testing.T) {
 			t.Errorf("coin of %s = %q", coin, got)
 		}
 	}
-	// Legacy BASEUSDT.P names in saved charts/watchlists must still resolve
-	// to the venue coin, or candles 500 and quotes never arrive.
-	if got := (Hyperliquid{}).code("HYPERLIQUID:BTCUSDT.P"); got != "BTC" {
-		t.Errorf("legacy USDT code = %q, want BTC", got)
-	}
-	if got := (Hyperliquid{}).code("HYPERLIQUID:xyz:XYZ100USDT.P"); got != "xyz:XYZ100" {
-		t.Errorf("legacy HIP-3 USDT code = %q, want xyz:XYZ100", got)
-	}
 }
 
 func TestHyperliquidKlines(t *testing.T) {
@@ -217,34 +209,6 @@ func TestHyperliquidWatch(t *testing.T) {
 	}
 	if sub := <-subs; !strings.Contains(sub, `"type":"activeAssetCtx"`) || !strings.Contains(sub, `"coin":"kPEPE"`) {
 		t.Errorf("subscribed %s", sub)
-	}
-}
-
-func TestHyperliquidWatchKeepsSubscribedName(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer c.CloseNow()
-		_, _, err = c.Read(r.Context())
-		if err != nil {
-			return
-		}
-		c.Write(r.Context(), websocket.MessageText, []byte(`{"channel":"subscriptionResponse","data":{}}`))
-		c.Write(r.Context(), websocket.MessageText, []byte(`{"channel":"activeAssetCtx","data":{"coin":"BTC","ctx":{"prevDayPx":"46000","dayNtlVlm":"1000000","markPx":"47000","midPx":"46500"}}}`))
-		<-r.Context().Done()
-	}))
-	defer srv.Close()
-	h := Hyperliquid{HTTP: srv.Client(), WS: "ws" + strings.TrimPrefix(srv.URL, "http")}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	var got Ticker
-	// A legacy saved watchlist asks for BTCUSDT.P; the pushed quote must
-	// keep that key so the row finds its price in the quote cache.
-	err := h.Watch(ctx, []string{"HYPERLIQUID:BTCUSDT.P"}, func(x Ticker) { got = x; cancel() })
-	if got.Symbol != "HYPERLIQUID:BTCUSDT.P" || got.Last != 46500 {
-		t.Fatalf("watch legacy name: %+v, %v", got, err)
 	}
 }
 

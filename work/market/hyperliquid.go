@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -52,18 +53,10 @@ func (h Hyperliquid) ws() string {
 func (h Hyperliquid) id(coin string) string { return hyperliquidPrefix + coin + "USDC.P" }
 
 // code is Hyperliquid's coin for an OpenBar market id. Coins are
-// case-sensitive: kPEPE is not KPEPE. Saved charts and watchlists predating
-// the USDC rename still carry BASEUSDT.P; accept that legacy quote too or
-// candles and quotes for those markets would fail with a 500.
+// case-sensitive: kPEPE is not KPEPE.
 func (h Hyperliquid) code(id string) string {
 	c := strings.TrimSuffix(strings.TrimPrefix(id, hyperliquidPrefix), ".P")
-	if strings.HasSuffix(c, "USDC") && len(c) > len("USDC") {
-		return strings.TrimSuffix(c, "USDC")
-	}
-	if strings.HasSuffix(c, "USDT") && len(c) > len("USDT") {
-		return strings.TrimSuffix(c, "USDT")
-	}
-	return c
+	return strings.TrimSuffix(c, "USDC")
 }
 
 // call posts an /info request and reads its JSON answer into result.
@@ -244,23 +237,33 @@ func (h Hyperliquid) perpDexs(ctx context.Context) ([]string, error) {
 	return dexs, nil
 }
 
-// perpMetas reads every perp dex. A failed builder dex must not hide the
-// first dex's markets, so only the first dex is fatal.
+// perpMetas reads every perp dex, all at once: one after another, the ten
+// builder dexes took six seconds where the first dex alone takes one. A
+// failed builder dex must not hide the first dex's markets, so only the first
+// dex is fatal.
 func (h Hyperliquid) perpMetas(ctx context.Context) ([]hyperliquidMetaSet, error) {
 	dexs, err := h.perpDexs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]hyperliquidMetaSet, 0, len(dexs))
+	metas := make([]hyperliquidMetaSet, len(dexs))
+	errs := make([]error, len(dexs))
+	var wg sync.WaitGroup
 	for i, dex := range dexs {
-		universe, ctxs, err := h.metaAndAssetCtxs(ctx, dex)
-		if err != nil {
-			if i == 0 {
-				return nil, err
-			}
-			continue
+		wg.Go(func() {
+			metas[i].Dex = dex
+			metas[i].Universe, metas[i].Contexts, errs[i] = h.metaAndAssetCtxs(ctx, dex)
+		})
+	}
+	wg.Wait()
+	if errs[0] != nil {
+		return nil, errs[0]
+	}
+	out := metas[:0]
+	for i, m := range metas {
+		if errs[i] == nil {
+			out = append(out, m)
 		}
-		out = append(out, hyperliquidMetaSet{Dex: dex, Universe: universe, Contexts: ctxs})
 	}
 	return out, nil
 }
@@ -456,16 +459,8 @@ func (h Hyperliquid) Stream(ctx context.Context, symbol, interval string, fn fun
 // carries the day's open and volume with the mid, as /info's contexts do.
 func (h Hyperliquid) Watch(ctx context.Context, symbols []string, fn func(Ticker)) error {
 	subs := make([]any, 0, len(symbols))
-	// Echo the subscribed name back on a pushed quote: a legacy BASEUSDT.P
-	// watch row must receive its price under that same key, not the canonical
-	// BASEUSDC.P name, or the price cell stays "--".
-	names := make(map[string]string, len(symbols))
 	for _, s := range symbols {
-		coin := h.code(s)
-		subs = append(subs, hyperliquidSubscribe(map[string]string{"type": "activeAssetCtx", "coin": coin}))
-		if _, ok := names[coin]; !ok {
-			names[coin] = s
-		}
+		subs = append(subs, hyperliquidSubscribe(map[string]string{"type": "activeAssetCtx", "coin": h.code(s)}))
 	}
 	err := subscribe(ctx, h.HTTP, h.ws(), subs, hyperliquidPing, func(data []byte) error {
 		var m hyperliquidFrame
@@ -487,11 +482,7 @@ func (h Hyperliquid) Watch(ctx context.Context, symbols []string, fn func(Ticker
 		if last == "" || c.PrevDayPx == "" || c.QuoteVol == "" {
 			return nil
 		}
-		name := names[pushed.Coin]
-		if name == "" {
-			name = h.id(pushed.Coin)
-		}
-		t, err := ticker(name, c.PrevDayPx, last, c.QuoteVol)
+		t, err := ticker(h.id(pushed.Coin), c.PrevDayPx, last, c.QuoteVol)
 		if err == nil {
 			fn(t)
 		}
