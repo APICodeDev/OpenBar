@@ -453,6 +453,20 @@ func (a *application) barColor(i int, k palette) mygostyle.Color {
 // pixels a DIP: where a one-pixel line at v comes out sharp.
 func midPixel(v, s float32) float32 { return (float32(math.Floor(float64(v*s))) + 0.5) / s }
 
+// barStroke is how wide a wick and a bar's lines are drawn, as TradingView
+// draws them: a point in whole device pixels, two on a Retina screen, where
+// one device pixel read faint beside other charts (#76).
+func barStroke(px float32) float32 { return max(px, float32(math.Floor(float64(1/px)))*px) }
+
+// strokeCenter is where a stroke w wide is sharp about the pixel middle xc:
+// there for an odd count of device pixels, on its left edge for an even one.
+func strokeCenter(xc, w, px float32) float32 {
+	if int(math.Round(float64(w/px)))%2 == 0 {
+		return xc - px/2
+	}
+	return xc
+}
+
 // barCountdown holds the last price tag's geometry in chart coordinates.
 // The axis label repaints on its own timer. Only bar expiry changes chart geometry.
 type barCountdown struct {
@@ -1124,6 +1138,13 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 	st := &a.set.Chart
 	n := len(bars)
 	barCol := a.scriptBarColors()
+	// bw is odd, centered on a pixel's middle; an even wick takes a body one
+	// pixel narrower, so the wick still runs down its middle.
+	stroke := min(barStroke(px), bw)
+	bodyW := bw
+	if int(math.Round(float64(stroke/px)))%2 == 0 {
+		bodyW -= px
+	}
 	// candles draws bars from..to as candles, hollow or not.
 	candles := func(from, to int) {
 		for i := from; i <= to; {
@@ -1154,10 +1175,11 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 				}
 			}
 			t, bt := snap(y(max(b.O, b.C))), snap(y(min(b.O, b.C)))
-			box := ui.Rect{X: xc - bw/2, Y: t, W: bw, H: max(bt-t, px)}
+			cx := strokeCenter(xc, stroke, px)
+			box := ui.Rect{X: cx - bodyW/2, Y: t, W: bodyW, H: max(bt-t, px)}
 			if st.Wick {
-				p.Line(xc, snap(y(b.H)), xc, box.Y, px, wick)
-				p.Line(xc, box.Y+box.H, xc, snap(y(b.L)), px, wick)
+				p.Line(cx, snap(y(b.H)), cx, box.Y, stroke, wick)
+				p.Line(cx, box.Y+box.H, cx, snap(y(b.L)), stroke, wick)
 			}
 			if filled {
 				p.Fill(box, body, 0)
@@ -1225,9 +1247,11 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 					c = bc
 				}
 			}
-			p.Line(xc, snap(y(b.H)), xc, snap(y(b.L)), px, c)
-			p.Line(xc-tick, mid(y(b.O)), xc, mid(y(b.O)), px, c)
-			p.Line(xc, mid(y(b.C)), xc+tick, mid(y(b.C)), px, c)
+			cx := strokeCenter(xc, stroke, px)
+			yo, yc := strokeCenter(mid(y(b.O)), stroke, px), strokeCenter(mid(y(b.C)), stroke, px)
+			p.Line(cx, snap(y(b.H)), cx, snap(y(b.L)), stroke, c)
+			p.Line(cx-tick, yo, cx, yo, stroke, c)
+			p.Line(cx, yc, cx+tick, yc, stroke, c)
 			i = j + 1
 		}
 	case "footprint":
