@@ -383,7 +383,10 @@ func (a *application) buildRealTradingBar(t *ui.Theme, k palette, size ui.Size) 
 	a.syncRealIdentity()
 	width, _ := realBarSize(size)
 	compact := width < 900
-	ui.Column().Key("real-trading-bar").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(modelValue(a, func() float32 { x, _ := a.realBarAt(size); return x })), mygostyle.Top(modelValue(a, func() float32 { _, y := a.realBarAt(size); return y })), mygostyle.Width(width), mygostyle.Padding(0, 6), mygostyle.Radius(8), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.accent.Alpha(0.6)), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: mygostyle.RGBA(0, 0, 0, 0.25)})).Label(lang.T("真实交易工具栏")).Children(func() {
+	// Fit the bar to its controls instead of reserving the full 900px lane:
+	// the old fixed width left a dead empty patch on the right. MaxWidth still
+	// keeps an unusually long row inside the chart, off the price axis.
+	ui.Column().Key("real-trading-bar").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(modelValue(a, func() float32 { x, _ := a.realBarAt(size); return x })), mygostyle.Top(modelValue(a, func() float32 { _, y := a.realBarAt(size); return y })), mygostyle.MaxWidth(width), mygostyle.Padding(0, 6), mygostyle.Radius(8), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.accent.Alpha(0.6)), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: mygostyle.RGBA(0, 0, 0, 0.25)})).Label(lang.T("真实交易工具栏")).Children(func() {
 		ui.Row().Style(mygostyle.Height(40), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center)).Children(func() {
 			a.dragGrip(t, k, "real-bar-grip", lang.T("拖动真实交易工具栏"), lang.T("按住拖动工具栏"), 14, 30, 13, func(dx, dy float32) { a.moveRealBar(size, dx, dy) })
 

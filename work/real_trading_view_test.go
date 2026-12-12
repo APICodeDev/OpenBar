@@ -903,6 +903,37 @@ func TestRealTradingBarSingleLine(t *testing.T) {
 	}
 }
 
+// The bar fits its controls: no dead empty patch on the right. It used to use
+// a fixed 900px lane, leaving ~170px of bare background after the last button.
+func TestRealTradingBarFitsContent(t *testing.T) {
+	a := testApp()
+	a.set.DrawTools = false
+	s := &a.realTrade
+	s.On = true
+	s.Symbol, s.Chart = "BTCUSDT", "BTCUSDT"
+	s.Config = trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}
+	s.Kind, s.Amount = "market", "0.001"
+	s.Updated = time.Now()
+	s.Balances = []trading.Balance{{Asset: "USDT", Total: "1000", Free: "900"}}
+
+	tt := newTester(a, true)
+	tt.Resize(1320, 820)
+	tt.Frame()
+	tt.Frame()
+	bar, ok := tt.Find("真实交易工具栏")
+	if !ok {
+		t.Fatal("no live bar")
+	}
+	off, ok := tt.Find("关闭真实交易")
+	if !ok {
+		t.Fatal("no close button on the live bar")
+	}
+	gap := (bar.X + bar.W) - (off.X + off.W)
+	if gap > 16 {
+		t.Fatalf("bar leaves %.0fpx empty after the last control; want it to fit content", gap)
+	}
+}
+
 // The right-hand status/message slot is half as wide as before, and its text
 // is elided rather than stretching the toolbar.
 func TestRealTradingBarStatusWidth(t *testing.T) {
