@@ -1472,6 +1472,7 @@ func (a *application) autoDialog(t *ui.Theme, k palette) {
 							}
 							tradeSegments(t, k, "auto-sim-kind", []tradeOption{{"entry", lang.T("开仓")}, {"exit", lang.T("平仓")}}, at.SimKind, false, func(picked string) {
 								at.SimKind, at.SimPreview = picked, ""
+								a.publishUI()
 							})
 							ui.Box().Style(mygostyle.Grow(1))
 							ui.Button(lang.T("生成预览")).Key("auto-sim-preview").Label(lang.T("生成模拟消息预览")).OnClick(func() { a.post(func() { a.buildSimSignalPreview() }) })

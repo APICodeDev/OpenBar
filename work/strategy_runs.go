@@ -1635,12 +1635,14 @@ func (a *application) autoRunEditor(t *ui.Theme, k palette, run *autoTradeRuntim
 					if id := a.apiDefaultAccountID(); id != "" {
 						paperChoice(t, k, "run-account-default-"+run.Key, lang.F("API 默认账户（%s）", a.autoAccountLabelForID(id)), strings.TrimSpace(run.EditDraft.AccountID) == id, false).OnClick(func() {
 							run.EditDraft.AccountID, run.AccountMenu = id, false
+							a.publishUI()
 						})
 					}
 					for _, p := range a.realAccountProfiles() {
 						id := trading.ProfileID(p)
 						paperChoice(t, k, "run-account-"+run.Key+"-"+id, tradingProfileLabel(p), run.EditDraft.AccountID == id, false).OnClick(func() {
 							run.EditDraft.AccountID, run.AccountMenu = id, false
+							a.publishUI()
 						})
 					}
 				})
@@ -1654,6 +1656,7 @@ func (a *application) autoRunEditor(t *ui.Theme, k palette, run *autoTradeRuntim
 			}
 			tradeSegments(t, k, "run-size-"+run.Key, modes, cur, false, func(m string) {
 				run.EditDraft.SizeMode = m
+				a.publishUI()
 			})
 		})
 		if run.EditDraft.SizeMode == "fixed" {
@@ -1678,6 +1681,7 @@ func (a *application) autoRunEditor(t *ui.Theme, k palette, run *autoTradeRuntim
 							run.EditDraft.SizePct = p
 						}
 					}
+					a.publishUI()
 				})
 			})
 		}
@@ -1733,16 +1737,19 @@ func (a *application) autoRunEditor(t *ui.Theme, k palette, run *autoTradeRuntim
 				probe.AccountID, probe.Edit = saved.AccountID, &saved
 				if cfg, err := a.runCfg(&probe); err != nil {
 					run.LastMessage = err.Error()
+					a.publishUI()
 				} else {
 					probe.Cfg = cfg // compare the new account, not the frozen old one
 					if clash := a.conflictingAutoRun(&probe, run); clash != nil {
 						// The account is now part of a run's identity: refuse a
 						// switch that would put two live runs on one position.
 						run.LastMessage = lang.F("账户 %s 的品种 %s 已有运行中的策略，请选择其他账户或先停止", tradingProfileLabel(cfg.Account), run.Symbol)
+						a.publishUI()
 					} else {
 						run.AccountID = saved.AccountID
 						run.Key = autoRunKeyForAccount(run.IndID, run.Symbol, run.Interval, saved.AccountID)
 						run.Edit, run.EditOpen, run.AccountMenu = &saved, false, false
+						a.publishUI()
 						a.post(func() {
 							a.save()
 							a.notify(lang.T("策略设置已保存，重新启动后生效"), "")
@@ -1752,6 +1759,7 @@ func (a *application) autoRunEditor(t *ui.Theme, k palette, run *autoTradeRuntim
 			})
 			ui.Button(lang.T("取消")).Key("run-cancel-" + run.Key).OnClick(func() {
 				run.EditOpen, run.AccountMenu = false, false
+				a.publishUI()
 			})
 		})
 	})
@@ -1855,9 +1863,12 @@ func (a *application) autoManagerView(t *ui.Theme, k palette) {
 						})
 					})
 				})
-				if run.EditOpen {
-					a.autoRunEditor(t, k, run)
-				}
+				editValue := modelValue(a, func() bool { return run.EditOpen })
+				ui.Dynamic(func() {
+					if editValue.Get() {
+						a.autoRunEditor(t, k, run)
+					}
+				})
 			})
 		}
 
@@ -1867,97 +1878,107 @@ func (a *application) autoManagerView(t *ui.Theme, k palette) {
 		sectionNote(t, "左侧选择 API 账户，右侧为该账户可添加的策略；不同账户可添加相同品种，同一账户同一品种只会有一个运行。")
 		candidates := a.autoCandidates()
 		accounts := a.autoCandidateAccounts()
-		selected := strings.TrimSpace(a.autoAddAccountID)
-		valid := false
-		for _, id := range accounts {
-			if id == selected {
-				valid = true
-				break
-			}
-		}
-		if !valid {
-			selected = a.apiDefaultAccountID()
+		accountValue := modelValue(a, func() string { return a.autoAddAccountID })
+		ivValue := modelValue(a, func() string { return a.autoAddInterval })
+		ui.Dynamic(func() {
+			accountValue.Get()
+			ivValue.Get()
+			selected := strings.TrimSpace(a.autoAddAccountID)
+			valid := false
 			for _, id := range accounts {
 				if id == selected {
 					valid = true
 					break
 				}
 			}
-			if !valid && len(accounts) > 0 {
-				selected = accounts[0]
-			}
-			a.autoAddAccountID = selected
-		}
-		// Period chips follow the bars this account actually has, in chart
-		// time order. A filter left over from another account resets.
-		accountIntervals := []string{}
-		seenInterval := map[string]bool{}
-		for _, cand := range candidates {
-			if cand.AccountID != selected || strings.TrimSpace(cand.Interval) == "" || seenInterval[cand.Interval] {
-				continue
-			}
-			seenInterval[cand.Interval] = true
-			accountIntervals = append(accountIntervals, cand.Interval)
-		}
-		ivOrder := func(key string) int64 {
-			if iv, ok := intervalOf(key); ok {
-				return iv.ms
-			}
-			return math.MaxInt64
-		}
-		sort.Slice(accountIntervals, func(i, j int) bool {
-			li, lj := ivOrder(accountIntervals[i]), ivOrder(accountIntervals[j])
-			if li != lj {
-				return li < lj
-			}
-			return accountIntervals[i] < accountIntervals[j]
-		})
-		if a.autoAddInterval != "" && !seenInterval[a.autoAddInterval] {
-			a.autoAddInterval = ""
-		}
-		matchCount := 0
-		for _, cand := range candidates {
-			if cand.AccountID == selected && (a.autoAddInterval == "" || cand.Interval == a.autoAddInterval) {
-				matchCount++
-			}
-		}
-		ui.Row().Key("auto-add-layout").Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Gap(20)).Style(mygostyle.Align(mygostyle.Start)).Style(mygostyle.Padding(4, 0, 0, 0)).Children(func() {
-			ui.Column().Style(mygostyle.Width(220)).Style(mygostyle.Shrink(0)).Style(mygostyle.Gap(6)).Children(func() {
-				ui.Text(lang.T("选择 API 账户")).Style(mygostyle.FontSize(12)).Style(mygostyle.FontWeight(600)).Style(mygostyle.TextColor(t.Text))
-				if len(accounts) == 0 {
-					ui.Text(lang.T("还没有 API 账户。先在交易所 API 页面添加。")).Style(mygostyle.FontSize(11.5)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Padding(8))
-				}
+			if !valid {
+				selected = a.apiDefaultAccountID()
 				for _, id := range accounts {
-					id := id
-					label := a.autoAccountShortLabelForID(id)
-					full := a.autoAccountLabelForID(id)
-					row := ui.ButtonBase().Key("auto-add-account-"+id).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(8, 10), mygostyle.Gap(2), mygostyle.Radius(6), mygostyle.Cursor(mygostyle.CursorPointer)).Label(full)
-					row.Style(mygostyle.Dynamic(func() mygostyle.Attr {
-						if id == selected {
-							return mygostyle.Background(k.chosen)
-						}
-						return mygostyle.Hover(mygostyle.Background(k.hover))
-					}))
-					row.OnClick(func() { a.autoAddAccountID = id })
-					row.Children(func() {
-						ui.Row().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Gap(6)).Style(mygostyle.Align(mygostyle.Center)).Children(func() {
-							ink := t.Text
-							if id == selected {
-								ink = k.accent
-							}
-							ui.Text(label).Style(mygostyle.FontSize(12.5)).Style(mygostyle.FontWeight(600)).Style(mygostyle.TextColor(ink)).Style(mygostyle.SingleLine(true)).Style(mygostyle.Grow(1)).Style(mygostyle.MinWidth(0)).Tooltip(full)
-							if id == a.apiDefaultAccountID() {
-								ui.Text(lang.T("默认")).Style(mygostyle.FontSize(10)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Shrink(0))
-							}
-						})
-						ui.Text(full).Style(mygostyle.FontSize(10)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.SingleLine(true)).Tooltip(full)
-					})
+					if id == selected {
+						valid = true
+						break
+					}
 				}
+				if !valid && len(accounts) > 0 {
+					selected = accounts[0]
+				}
+				a.autoAddAccountID = selected
+			}
+			// Period chips follow the bars this account actually has, in chart
+			// time order. A filter left over from another account resets.
+			accountIntervals := []string{}
+			seenInterval := map[string]bool{}
+			for _, cand := range candidates {
+				if cand.AccountID != selected || strings.TrimSpace(cand.Interval) == "" || seenInterval[cand.Interval] {
+					continue
+				}
+				seenInterval[cand.Interval] = true
+				accountIntervals = append(accountIntervals, cand.Interval)
+			}
+			ivOrder := func(key string) int64 {
+				if iv, ok := intervalOf(key); ok {
+					return iv.ms
+				}
+				return math.MaxInt64
+			}
+			sort.Slice(accountIntervals, func(i, j int) bool {
+				li, lj := ivOrder(accountIntervals[i]), ivOrder(accountIntervals[j])
+				if li != lj {
+					return li < lj
+				}
+				return accountIntervals[i] < accountIntervals[j]
 			})
-			ui.Box().Style(mygostyle.Width(1)).Style(mygostyle.AlignSelf(mygostyle.Stretch)).Style(mygostyle.Background(k.line)).Style(mygostyle.Shrink(0))
-			ivValue := modelValue(a, func() string { return a.autoAddInterval })
-			ui.Dynamic(func() {
-				ivValue.Get()
+			if a.autoAddInterval != "" && !seenInterval[a.autoAddInterval] {
+				a.autoAddInterval = ""
+			}
+			matchCount := 0
+			for _, cand := range candidates {
+				if cand.AccountID == selected && (a.autoAddInterval == "" || cand.Interval == a.autoAddInterval) {
+					matchCount++
+				}
+			}
+			ui.Row().Key("auto-add-layout").Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Gap(20)).Style(mygostyle.Align(mygostyle.Start)).Style(mygostyle.Padding(4, 0, 0, 0)).Children(func() {
+				ui.Column().Style(mygostyle.Width(236)).Style(mygostyle.Shrink(0)).Style(mygostyle.Gap(6)).Children(func() {
+					ui.Text(lang.T("选择 API 账户")).Style(mygostyle.FontSize(12)).Style(mygostyle.FontWeight(600)).Style(mygostyle.TextColor(t.Text))
+					if len(accounts) == 0 {
+						ui.Text(lang.T("还没有 API 账户。先在交易所 API 页面添加。")).Style(mygostyle.FontSize(11.5)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Padding(8))
+					}
+					for _, id := range accounts {
+						id := id
+						profile, err := a.autoAccountByID(id)
+						if err != nil {
+							continue
+						}
+						full := tradingProfileLabel(profile)
+						// Same card rhythm as the exchange API account list: a
+						// bordered row, the account name, and what it trades.
+						row := ui.ButtonBase().Key("auto-add-account-"+id).Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(8, 10), mygostyle.Gap(2), mygostyle.Radius(6), mygostyle.Cursor(mygostyle.CursorPointer)).Label(full)
+						switch {
+						case id == selected:
+							row.Style(mygostyle.Background(k.chosen), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.accent.Alpha(0.5)))
+						default:
+							row.Style(mygostyle.Hover(mygostyle.Background(k.hover)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line))
+						}
+						row.OnClick(func() {
+							a.autoAddAccountID = id
+							a.publishUI()
+						})
+						row.Children(func() {
+							ui.Row().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Gap(6)).Style(mygostyle.Align(mygostyle.Center)).Children(func() {
+								ink := t.Text
+								if id == selected {
+									ink = k.accent
+								}
+								ui.Text(tradingAccountName(profile)).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.TextColor(ink), mygostyle.SingleLine(true), mygostyle.Grow(1), mygostyle.MinWidth(0))
+								if id == a.apiDefaultAccountID() {
+									ui.Text(lang.T("默认")).Style(mygostyle.FontSize(10), mygostyle.FontWeight(600), mygostyle.TextColor(k.accent), mygostyle.Background(k.accent.Alpha(0.12)), mygostyle.Padding(2, 6), mygostyle.Radius(4), mygostyle.NoShrink(true))
+								}
+							})
+							ui.Text(brokerName(profile.Exchange)+" · "+tradingAccountKind(profile)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
+						})
+					}
+				})
+				ui.Box().Style(mygostyle.Width(1)).Style(mygostyle.AlignSelf(mygostyle.Stretch)).Style(mygostyle.Background(k.line)).Style(mygostyle.Shrink(0))
 				if a.autoAddInterval != "" && !seenInterval[a.autoAddInterval] {
 					a.autoAddInterval = ""
 				}

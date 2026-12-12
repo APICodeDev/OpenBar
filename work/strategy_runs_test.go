@@ -15,6 +15,8 @@ import (
 	"candle/lang"
 	"candle/pine"
 	"candle/trading"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // queuedPoster keeps posted work on the test goroutine, as the UI thread
@@ -1667,6 +1669,88 @@ func TestAddStrategyPaneSplitByAccount(t *testing.T) {
 	}
 	if !tt.HasText("默认") {
 		t.Fatalf("default-account badge missing: %v", tt.Texts())
+	}
+	if !tt.HasText("Binance · USDT 永续 · 实盘") {
+		t.Fatalf("account card does not describe what it trades: %v", tt.Texts())
+	}
+}
+
+// Clicking an account in the add pane must repaint both cards and the right
+// list. The retained-mode view only rebuilds when the click publishes.
+func TestAddStrategyAccountClickRepaints(t *testing.T) {
+	a, _ := multiAuto(t)
+	cfgB := a.trading.Profiles[0]
+	cfgB.ID, cfgB.Name, cfgB.APIKey = "acct-b", "Second account", "key-b"
+	a.trading.Profiles = append(a.trading.Profiles, cfgB)
+	a.autoAddAccountID = "acct-b"
+	a.autoState().Dialog = true
+	a.autoTab = 1
+	tt := newTester(a, true)
+	tt.Frame()
+	if !tt.HasText("Second account ·") {
+		t.Fatalf("second account not selected initially: %v", tt.Texts())
+	}
+
+	click(t, tt, "acct · USDT 永续 · 实盘")
+	if a.autoAddAccountID != "acct" {
+		t.Fatalf("account click selected %q, want acct", a.autoAddAccountID)
+	}
+	if !tt.HasText("acct · USDT 永续 · 实盘 · 可添加策略（2）") {
+		t.Fatalf("right pane did not repaint after account click: %v", tt.Texts())
+	}
+}
+
+// The inline run editor's Save and Cancel close the editor. Without a publish
+// the model changes but the dialog keeps showing the old editor.
+func TestAutoRunEditorSaveAndCancelRepaint(t *testing.T) {
+	a, _ := multiAuto(t)
+	run := &a.autoTrade
+	run.IndID = a.set.AutoTrade.IndID
+	run.Symbol, run.Interval, run.AccountID = "BTCUSDT.P", "1h", "acct"
+	run.Key = autoRunKeyForAccount(run.IndID, run.Symbol, run.Interval, run.AccountID)
+	run.Strategy = "双均线交叉策略"
+	run.EditDraft = a.autoSettingsFor(run)
+	a.autoState().Dialog = true
+	a.autoTab = 1
+	tt := newTester(a, true)
+	tt.Frame()
+	click(t, tt, "编辑")
+	if !run.EditOpen {
+		t.Fatal("edit button did not open the editor")
+	}
+	if !tt.HasText("修改后需重新启动该策略才会生效") {
+		t.Fatalf("editor not shown after edit: %v", tt.Texts())
+	}
+
+	// The editor grows taller than the dialog; bring its action row into view.
+	tt.Scroll(ui.Point{X: 400, Y: 400}, 0, 1200)
+	tt.Frame()
+	click(t, tt, "取消")
+	if run.EditOpen {
+		t.Fatal("cancel left the editor open")
+	}
+	if tt.HasText("修改后需重新启动该策略才会生效") {
+		t.Fatalf("editor still visible after cancel: %v", tt.Texts())
+	}
+
+	run.EditOpen = true
+	a.publishUI()
+	tt.Frame()
+	click(t, tt, "固定数量")
+	if run.EditDraft.SizeMode != "fixed" {
+		t.Fatalf("size mode = %q, want fixed", run.EditDraft.SizeMode)
+	}
+	tt.Scroll(ui.Point{X: 400, Y: 400}, 0, 1200)
+	tt.Frame()
+	click(t, tt, "保存")
+	if run.EditOpen {
+		t.Fatal("save left the editor open")
+	}
+	if run.Edit == nil || run.Edit.SizeMode != "fixed" {
+		t.Fatalf("saved draft = %+v, want fixed size mode", run.Edit)
+	}
+	if tt.HasText("修改后需重新启动该策略才会生效") {
+		t.Fatalf("editor still visible after save: %v", tt.Texts())
 	}
 }
 
