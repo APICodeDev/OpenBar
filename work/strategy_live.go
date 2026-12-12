@@ -1345,7 +1345,19 @@ func (a *application) autoDialog(t *ui.Theme, k palette) {
 			rule := func() {
 				ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1), mygostyle.Margin(4, 0), mygostyle.Background(k.line))
 			}
-			ui.ScrollView().Key("auto-body").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
+			autoBody := ui.ScrollView().Key("auto-body").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0))
+			autoBody.Children(func() {
+				// Adding a strategy sets autoScrollTop; consume it on the next
+				// build so the manager is back at the top with the new run. The
+				// dialog body is a ScrollView rebuilt as its signals change, so
+				// this Dynamic runs whenever the flag flips.
+				scrollTopValue := modelValue(a, func() bool { return a.autoScrollTop })
+				ui.Dynamic(func() {
+					if scrollTopValue.Get() {
+						autoBody.ScrollTo(0, 0)
+						a.autoScrollTop = false
+					}
+				})
 				ui.Show(modelValue(a, func() bool { return a.autoTab == 1 }), func() { a.autoManagerView(t, k) })
 				ui.Show(modelValue(a, func() bool { return a.autoTab == 2 }), func() { a.autoOrdersView(t, k) })
 				ui.Show(modelValue(a, func() bool { return a.autoTab == 0 }), func() {

@@ -2061,7 +2061,12 @@ func (a *application) autoManagerView(t *ui.Theme, k palette) {
 								ui.Text(line).Style(mygostyle.FontSize(10.5)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.SingleLine(true)).Tooltip(line)
 							})
 							ui.PrimaryButton(lang.T("添加")).Key("auto-cand-add-" + cand.Key).OnClick(func() {
-								a.post(func() { a.addCandidate(cand) })
+								a.post(func() {
+									a.addCandidate(cand)
+									// The new run is listed at the top of the manager; jump the
+									// dialog body back up so it is visible right away.
+									a.autoScrollTop = true
+								})
 							})
 						})
 					}

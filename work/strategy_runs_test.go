@@ -1830,6 +1830,48 @@ func TestAddCandidateAppearsInRunList(t *testing.T) {
 	}
 }
 
+// Adding a strategy must bring the manager back to the top of its scroll
+// area: the new run is listed first and the user should see it without
+// having to scroll up. With enough runs to overflow the dialog body, scroll
+// down, add one, and assert the body snapped back to the top.
+func TestAddCandidateScrollsManagerToTop(t *testing.T) {
+	a, _ := multiAuto(t)
+	names := []string{"策略甲", "策略乙", "策略丙", "策略丁", "策略戊", "策略己", "策略庚", "策略辛"}
+	syms := []string{"AAAUSDT.P", "BBBUSDT.P", "CCCUSDT.P", "DDDUSDT.P", "EEEUSDT.P", "FFFUSDT.P", "GGGUSDT.P", "HHHUSDT.P"}
+	for i, name := range names {
+		r := a.newAutoRunOn(int64(100+i), name, syms[i], "1h")
+		a.autoRuns = append(a.autoRuns, *r)
+	}
+	a.autoState().Dialog = true
+	a.autoTab = 1
+	tt := newTester(a, true)
+	tt.Frame()
+	tt.Frame()
+
+	top, ok := tt.Find("添加策略")
+	if !ok {
+		t.Fatal("no 添加策略 heading")
+	}
+	// Scroll the dialog body down; the heading moves up.
+	tt.Scroll(testPoint(660, 400), 0, 2000)
+	tt.Frame()
+	scrolled, _ := tt.Find("添加策略")
+	if scrolled.Y >= top.Y-20 {
+		t.Fatalf("dialog body did not scroll: heading y %.1f -> %.1f", top.Y, scrolled.Y)
+	}
+
+	click(t, tt, "添加")
+	if a.autoScrollTop {
+		t.Fatal("scroll-to-top flag was not consumed on rebuild")
+	}
+	after, _ := tt.Find("添加策略")
+	// Back at the top: the heading sits at (or below) its original natural
+	// position, never still scrolled up. One more run only pushes it down.
+	if after.Y < top.Y-2 {
+		t.Fatalf("manager did not scroll back to top: heading y %.1f, want >= %.1f", after.Y, top.Y)
+	}
+}
+
 // The add-strategy pane filters its right-hand list by chart period, so a
 // busy account with many charts can be narrowed to one timeframe.
 func TestAddStrategyIntervalFilter(t *testing.T) {
