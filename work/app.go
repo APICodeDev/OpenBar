@@ -98,29 +98,28 @@ type application struct {
 	clock                                 int64   // Binance's clock minus this machine's, ms
 
 	// The watchlist and the search.
-	infos      map[string]market.Symbol
-	quotes     map[string]market.Ticker
-	all        []market.Ticker
-	allState   int             // 0 not asked, 1 loading, 2 loaded, 3 failed
-	perps      []market.Ticker // every perpetual, for the search
-	perpState  int             // as allState
-	others     []market.Ticker // the other exchanges' markets, for the search
-	searchKind string          // the watchlist search's section shown whole, empty for every one
-	query      string          // what is typed in the search box
-	qb         searchBox       // the box's caret, selection and composition
-	stopWatch  context.CancelFunc
-	icons      icons                          // the coins' icons
-	usFound    map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
-	usNames    map[string]string              // the stocks' names, from those answers
-	usAsking   string                         // the query being asked
-	zhFound    map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
-	zhNames    map[string]string              // the US stocks' Chinese names, from those answers
-	zhAsking   string                         // the query being asked
-	usList     []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
-	usByID     map[string]int                 // where in usList each ID is
-	usLoading  bool
-	usFailed   time.Time // when the list last did not come
-	usFetch    func(context.Context) ([]byte, error)
+	infos     map[string]market.Symbol
+	quotes    map[string]market.Ticker
+	all       []market.Ticker
+	allState  int             // 0 not asked, 1 loading, 2 loaded, 3 failed
+	perps     []market.Ticker // every perpetual, for the search
+	perpState int             // as allState
+	others    []market.Ticker // the other exchanges' markets, for the search
+	query     string          // what is typed in the search box
+	qb        searchBox       // the box's caret, selection and composition
+	stopWatch context.CancelFunc
+	icons     icons                          // the coins' icons
+	usFound   map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
+	usNames   map[string]string              // the stocks' names, from those answers
+	usAsking  string                         // the query being asked
+	zhFound   map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
+	zhNames   map[string]string              // the US stocks' Chinese names, from those answers
+	zhAsking  string                         // the query being asked
+	usList    []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
+	usByID    map[string]int                 // where in usList each ID is
+	usLoading bool
+	usFailed  time.Time // when the list last did not come
+	usFetch   func(context.Context) ([]byte, error)
 	// oandaList are the markets the OANDA account has, read with its token;
 	// oandaKinds is the section of the search each is filed under.
 	oandaList    []market.Instrument

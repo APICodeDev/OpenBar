@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -298,4 +299,21 @@ func TestFundingIsPerCell(t *testing.T) {
 			t.Fatalf("second chart: %q %+v", a.fundingOf, a.funding)
 		}
 	})
+}
+
+// The application embeds the active chart's *cell: a field of its own named
+// as one of the cell's hides that chart's, and every chart then shares the
+// application's one, as funding did.
+func TestApplicationShadowsNoCellField(t *testing.T) {
+	cellType := reflect.TypeFor[cell]()
+	appType := reflect.TypeFor[application]()
+	for i := range appType.NumField() {
+		f := appType.Field(i)
+		if f.Anonymous {
+			continue
+		}
+		if _, ok := cellType.FieldByName(f.Name); ok {
+			t.Errorf("application.%s hides cell.%s", f.Name, f.Name)
+		}
+	}
 }
