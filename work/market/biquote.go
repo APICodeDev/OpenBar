@@ -22,6 +22,22 @@ var biquoteTypes = map[string]bool{"Forex": true, "Index": true, "Commodity": tr
 // with _HRM or _HKN on the name: the same EURUSD twice is no use in a search.
 var biquoteRepeats = map[string]bool{"haremaltin": true, "hakandoviz": true}
 
+// biquoteLevered says whether name is a multiple of the contract before it, as
+// USTEC_X100 and US30_X10 are: one index again at ten or a hundred times its
+// move, no use in a search beside the plain one.
+func biquoteLevered(name string) bool {
+	i := strings.LastIndex(name, "_X")
+	if i <= 0 || i+2 == len(name) {
+		return false
+	}
+	for _, r := range name[i+2:] {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // Biquote reads biquote.io's REST API and follows its SignalR hub: an MT5
 // broker feed's mid prices of forex pairs, gold and the other metals, index,
 // energy and stock CFDs, and coins; OpenBar takes the forex pairs, the indices
@@ -271,7 +287,7 @@ type biquoteSymbol struct {
 	Exchange    string  `json:"exchange"`
 	Source      string  `json:"source"`
 	TickSize    float64 `json:"tickSize"`
-	HasData     *bool   `json:"hasData"` // nil where the venue does not say
+	HasData     *bool   `json:"hasData"` // its price streaming this minute, not that it exists
 }
 
 func parseBiquoteSymbol(body []byte) (biquoteSymbol, error) {
@@ -299,8 +315,11 @@ func BiquoteList(ctx context.Context, c *http.Client) ([]byte, error) {
 // ParseBiquoteList reads biquote's markets as OpenBar's: "BQ:XAUUSD", gold.
 // Only the kinds OpenBar offers (forex, indices, commodities) that quoted in
 // the last week are kept; its coins and single stocks are not, and neither are
-// the Turkish feeds' repeats of the same contract. The kinds are the venue's
-// own words, by market.
+// the Turkish feeds' repeats of the same contract and the levered contracts
+// that quote an index again. The kinds are the venue's own words, by market.
+// About 205 markets: hasData is not asked, as it says whether the venue is
+// streaming a price this minute and not whether the market exists — on a
+// weekend it is false for every currency and index, whose bars still come.
 func ParseBiquoteList(data []byte) ([]Instrument, map[string]string, error) {
 	var list []biquoteSymbol
 	if err := json.Unmarshal(data, &list); err != nil {
@@ -309,7 +328,7 @@ func ParseBiquoteList(data []byte) ([]Instrument, map[string]string, error) {
 	out := make([]Instrument, 0, len(list))
 	kinds := make(map[string]string, len(list))
 	for _, s := range list {
-		if s.Name == "" || s.HasData != nil && !*s.HasData || !biquoteTypes[s.Type] || biquoteRepeats[s.Source] {
+		if s.Name == "" || !biquoteTypes[s.Type] || biquoteRepeats[s.Source] || biquoteLevered(s.Name) {
 			continue
 		}
 		id := biquotePrefix + s.Name

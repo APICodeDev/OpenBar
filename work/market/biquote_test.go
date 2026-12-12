@@ -146,9 +146,11 @@ func TestBiquoteList(t *testing.T) {
 		{"name":"USDHNL","description":"USD / HNL","type":"Forex","tickSize":0.0001,"hasData":false},
 		{"name":"AAPLUSDT","description":"Apple","type":"Stock","tickSize":0.01,"hasData":true},
 		{"name":"USDTRY_HRM","description":"USD / TRY","type":"Forex","tickSize":0.0001,"source":"haremaltin","hasData":true},
-		{"name":"US30_X10","description":"US Wall Street 30 Index","type":"Index","tickSize":0.01}]`)
+		{"name":"US30","description":"US Wall Street 30 Index","type":"Index","tickSize":0.01},
+		{"name":"US30_X10","description":"US Wall Street 30 Index x10","type":"Index","tickSize":0.01},
+		{"name":"USTEC_X100","description":"US Tech 100 x100","type":"Index","tickSize":0.01}]`)
 	list, kinds, err := ParseBiquoteList(data)
-	if err != nil || len(list) != 3 {
+	if err != nil || len(list) != 4 {
 		t.Fatalf("%+v, %v", list, err)
 	}
 	if list[0].ID != "Biquote:XAUUSD" || list[0].Code != "XAUUSD" || list[0].Tick != 0.01 || !IsBiquote(list[0].ID) {
@@ -157,10 +159,19 @@ func TestBiquoteList(t *testing.T) {
 	if kinds["Biquote:XAUUSD"] != "Commodity" || kinds["Biquote:EURUSD"] != "Forex" {
 		t.Fatalf("kinds %v", kinds)
 	}
-	for _, in := range list { // no data, a stock, and a Turkish feed's repeat are left out; no flag at all is not
-		if in.ID == "Biquote:USDHNL" || in.ID == "Biquote:AAPLUSDT" || in.ID == "Biquote:USDTRY_HRM" {
-			t.Fatalf("a market with no data, of a kind not offered, or a repeat was kept: %+v", list)
+	// USDHNL is kept although the venue streams no price for it this minute: a
+	// weekend leaves every currency and index unflagged, and their bars still
+	// come. A stock, a Turkish feed's repeat and a levered contract are left out.
+	for _, in := range list {
+		if in.ID == "Biquote:AAPLUSDT" || in.ID == "Biquote:USDTRY_HRM" {
+			t.Fatalf("a stock or a repeat was kept: %+v", list)
 		}
+		if in.ID == "Biquote:US30_X10" || in.ID == "Biquote:USTEC_X100" {
+			t.Fatalf("a levered contract was kept: %+v", list)
+		}
+	}
+	if list[2].ID != "Biquote:USDHNL" || list[3].ID != "Biquote:US30" {
+		t.Fatalf("currencies and indices without a price this minute were left out: %+v", list)
 	}
 }
 
