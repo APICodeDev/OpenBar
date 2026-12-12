@@ -318,6 +318,18 @@ func TestSyncMarketsAndBars(t *testing.T) {
 	}
 }
 
+// A click on the watchlist changes the market as the search does: with the
+// layout syncing markets, every chart takes it (#81).
+func TestWatchlistClickSyncsMarkets(t *testing.T) {
+	a := layoutApp("3h", [2]string{"ETHUSDT", "5m"}, [2]string{"XRPUSDT", "1d"})
+	a.set.Sync.Symbol = true
+	tt := newTester(a, true)
+	click(t, tt, "SOL/USDT")
+	if got := symbols(a); !slices.Equal(got, []string{"SOLUSDT 1h", "SOLUSDT 5m", "SOLUSDT 1d"}) {
+		t.Fatalf("after a click on the watchlist: %v", got)
+	}
+}
+
 func symbols(a *application) (out []string) {
 	for _, c := range a.cells[:a.shownCells()] {
 		out = append(out, c.symbol+" "+c.interval)

@@ -1701,7 +1701,7 @@ func (a *application) quoteRow(t *ui.Theme, k palette, sym string, nums []shownC
 	hovered := ui.NewSignal(false)
 	row.OnHover(hovered.Set).OnClick(func() {
 		if sym != a.symbol {
-			a.open(sym, a.interval)
+			a.openSynced(sym, a.interval)
 		}
 	})
 	row.Style(mygostyle.Background(func() mygostyle.Color {
