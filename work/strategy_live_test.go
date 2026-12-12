@@ -578,10 +578,9 @@ func TestAutoExitUsesAutoAccountPositions(t *testing.T) {
 	}
 }
 
-// A reversal signal may name the script's old side while the account now
-// holds the opposite exposure. One real position on that symbol must still be
-// closed, and the close must be recorded against the position's actual side.
-func TestAutoExitFallsBackToActualPosition(t *testing.T) {
+// An exit may only close a position on the signal's side. An opposite live
+// position can belong to a manual trade and must be left untouched.
+func TestAutoExitRefusesOppositePosition(t *testing.T) {
 	a, _, f := liveAuto(t)
 	real := trading.Position{Symbol: "BTCUSDT", Side: "short", Amount: "-0.002",
 		EntryPrice: "110", MarkPrice: "100", MarginMode: "cross"}
@@ -591,13 +590,18 @@ func TestAutoExitFallsBackToActualPosition(t *testing.T) {
 	st.Updated = time.Now()
 	at := a.autoState()
 	last := closeLastBar(a)
-	// The script thinks it is long, but the account is short.
+	// The script thinks it is long, but the account holds a short.
 	a.autoExit(at, pine.StrategySignal{Time: last.T, Kind: "exit", ID: "S", Side: 1, Price: 100})
-	if len(f.closes) != 1 || f.closes[0].Side != "short" {
-		t.Fatalf("close = %+v, want the actual short position", f.closes)
+	if len(f.closes) != 0 {
+		t.Fatalf("long exit closed the short: %+v", f.closes)
 	}
-	if len(a.autoOrders) != 1 || a.autoOrders[0].Side != "short" || a.autoOrders[0].Status != "" {
-		t.Fatalf("close record = %+v", a.autoOrders)
+	if len(a.autoOrders) != 1 || !strings.Contains(a.autoOrders[0].Status, "没有对应方向的持仓") {
+		t.Fatalf("close failure record = %+v", a.autoOrders)
+	}
+	// A matching short exit still closes that position.
+	a.autoExit(at, pine.StrategySignal{Time: last.T, Kind: "exit", ID: "S2", Side: -1, Price: 100})
+	if len(f.closes) != 1 || f.closes[0].Side != "short" {
+		t.Fatalf("short exit = %+v, want the short position", f.closes)
 	}
 	if at.ClosingSide != -1 {
 		t.Fatalf("closing side = %d, want -1 from the actual position", at.ClosingSide)
@@ -955,7 +959,7 @@ func TestSignalLiveAmountCloseUsesPosition(t *testing.T) {
 	a.armAutoTrade()
 	run := &a.autoTrade
 	st := a.autoAccountStateFor(run.Cfg.Account)
-	st.Positions = []trading.Position{{Symbol: "BTCUSDT", Side: "long", Amount: "0.05", MarkPrice: "80000", MarginMode: "cross", PositionSide: "net"}}
+	st.Positions = []trading.Position{{Symbol: "BTCUSDT", Side: "short", Amount: "-0.05", MarkPrice: "80000", MarginMode: "cross", PositionSide: "net"}}
 	sig := pine.StrategySignal{Time: 1, Kind: "exit", ID: "Exit", Side: -1, Price: 80000}
 	e := a.autoRunEntry(run)
 	qty, ok, configured := a.signalLiveAmount(sig, e, run.Symbol, run.Interval)
@@ -1503,14 +1507,14 @@ func TestAutoExitFailureRecordedAndAlerts(t *testing.T) {
 	a.webhookHTTP, a.spawn = srv.Client(), func(fn func()) { fn() }
 	a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook = true, srv.URL
 	at := a.autoState()
-	sig := pine.StrategySignal{Time: 1700000000000, Kind: "exit", ID: "X", Side: 1,
+	sig := pine.StrategySignal{Time: 1700000000000, Kind: "exit", ID: "X", Side: -1,
 		Price: 100, Qty: 0.1, SL: math.NaN(), TP: math.NaN()}
 	a.autoExit(at, sig)
 	if len(a.autoOrders) != 1 {
 		t.Fatalf("failed close produced %d order records", len(a.autoOrders))
 	}
 	o := a.autoOrders[0]
-	if !strings.Contains(o.Status, "没有持仓") || o.Action != "平仓" {
+	if !strings.Contains(o.Status, "没有对应方向的持仓") || o.Action != "平仓" {
 		t.Fatalf("close failure record = %+v", o)
 	}
 	if !o.HookOn || o.HookID == "" || len(a.autoHooks) != 1 || body == "" {
@@ -1706,9 +1710,10 @@ func TestAutoResultFollowsRunIDAfterKeyChange(t *testing.T) {
 	}
 }
 
-// A close whose position query keeps failing must not leave the guard on
-// forever; it expires with an explicit message and a fresh bar cursor.
-func TestClosingGuardExpiresWithWarning(t *testing.T) {
+// A close whose position query keeps failing must not silently release the
+// guard: the run halts until a human verifies the venue, because an old
+// position could otherwise be added to or hedged by the next signal.
+func TestClosingGuardHaltsRun(t *testing.T) {
 	a, res, f := liveAuto(t)
 	at := a.autoState()
 	last := closeLastBar(a)
@@ -1725,11 +1730,30 @@ func TestClosingGuardExpiresWithWarning(t *testing.T) {
 	if at.ClosingSide != 0 {
 		t.Fatalf("stale closing guard was not released: %d", at.ClosingSide)
 	}
+	if !at.Halted {
+		t.Fatal("guard expiry did not halt the run")
+	}
+	if len(at.Queue) != 0 {
+		t.Fatalf("guard expiry left queued signals: %d", len(at.Queue))
+	}
 	if !strings.Contains(at.Error, "持仓无法确认") {
 		t.Fatalf("guard expiry has no visible reason: %q", at.Error)
 	}
 	if !at.resync {
 		t.Fatal("guard expiry did not resync the bar cursor")
+	}
+}
+
+// A long exit must never close a short that happens to be the only position
+// on the account: that short may belong to a manual trade.
+func TestExitDoesNotCloseOppositePosition(t *testing.T) {
+	pos := []trading.Position{{Symbol: "BTCUSDT", Side: "short", Amount: "-1", MarkPrice: "100"}}
+	id := realIdentity{Config: trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}, Symbol: "BTCUSDT"}
+	if got := autoPositionForExit(pos, id, 1); got != nil {
+		t.Fatalf("long exit picked the short: %+v", got)
+	}
+	if got := autoPositionForExit(pos, id, -1); got == nil || got.Side != "short" {
+		t.Fatalf("short exit lost its own position: %+v", got)
 	}
 }
 

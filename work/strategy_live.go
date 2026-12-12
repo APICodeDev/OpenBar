@@ -498,9 +498,14 @@ func (a *application) pollOneAuto(at *autoTradeRuntime) {
 	if at.ClosingSide != 0 {
 		if autoPosition(st.Positions, id, at.ClosingSide) != nil {
 			if !at.ClosingAt.IsZero() && time.Since(at.ClosingAt) > autoCloseGuardTimeout {
-				reason := lang.T("平仓后持仓无法确认，已解除等待；请人工核对，后续信号按新收盘价处理")
+				// The close may never have reached the venue. Releasing the
+				// guard would let the next same-direction signal add to the
+				// old position, or open a second side in hedge mode. Stop the
+				// run until a human verifies the exchange.
+				reason := lang.T("平仓后持仓无法确认，自动交易已暂停；请人工核对交易所持仓后再启动")
 				a.expireAutoQueue(at, reason)
 				at.Error, at.Wait, at.resync = reason, "", true
+				at.Halted, at.LastMessage = true, reason
 				at.ClosingSide, at.ClosingOrders, at.ClosingAt = 0, nil, time.Time{}
 			}
 			return
@@ -675,26 +680,12 @@ func (a *application) expireAutoQueue(at *autoTradeRuntime, reason string) {
 	at.Queue = nil
 }
 
-// autoPositionForExit normally honours the strategy's side. A run armed
-// mid-history can diverge from the script's simulated position, and a reversal
-// signal then names a side the account never held. With a single live position
-// on this symbol the only safe close is that actual position; with several,
-// refuse instead of guessing which exposure to flatten.
+// autoPositionForExit only closes a position on the signal's side. A run
+// armed mid-history can diverge from the script's simulated position, but an
+// opposite live position may belong to a manual trade: guessing which
+// exposure to flatten can close a position the strategy never opened.
 func autoPositionForExit(positions []trading.Position, id realIdentity, side int) *trading.Position {
-	if p := autoPosition(positions, id, side); p != nil {
-		return p
-	}
-	var held []*trading.Position
-	for i := range positions {
-		p := &positions[i]
-		if p.Symbol == id.Symbol && math.Abs(realValue(p.Amount)) > 0 {
-			held = append(held, p)
-		}
-	}
-	if len(held) == 1 {
-		return held[0]
-	}
-	return nil
+	return autoPosition(positions, id, side)
 }
 
 // autoEntryAction labels a failed signal the same way a submitted order is
@@ -1156,7 +1147,7 @@ func (a *application) autoExit(at *autoTradeRuntime, sig pine.StrategySignal) {
 	st := a.autoAccountStateFor(id.Config)
 	pos := autoPositionForExit(st.Positions, id, sig.Side)
 	if pos == nil {
-		a.autoSignalFailure(at, sig, lang.T("平仓"), id.Symbol, lang.F("策略出现平仓信号，但实盘 %s 没有持仓", id.Symbol))
+		a.autoSignalFailure(at, sig, lang.T("平仓"), id.Symbol, lang.F("策略出现平仓信号，但实盘 %s 没有对应方向的持仓", id.Symbol))
 		return
 	}
 	closeSide := positionSideInt(*pos, sig.Side)

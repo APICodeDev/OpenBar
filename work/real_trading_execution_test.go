@@ -158,3 +158,27 @@ func TestAliasInvalidationLeavesOtherAccountsFresh(t *testing.T) {
 		}
 	}
 }
+
+// A manual confirmation arriving while a strategy order is in flight must
+// survive: the review dialog used to be cleared with no order and no message.
+func TestManualConfirmationSurvivesBusyAccount(t *testing.T) {
+	a := testApp()
+	cfg := trading.Config{Exchange: trading.Binance, Market: trading.Perpetual, APIKey: "key", Secret: "secret"}
+	a.trading.Profiles = []trading.Config{cfg}
+	a.symbol = "BTCUSDT"
+	s := &a.realTrade
+	s.Config = cfg
+	s.identity = realIdentity{Config: cfg, Symbol: "BTCUSDT", Chart: "BTCUSDT"}
+	s.On = true
+	s.Updated = time.Now()
+	s.Writing = true // a strategy order owns the write slot
+	s.Pending = &realAction{Kind: "close", Identity: s.identity,
+		Position: trading.Position{Symbol: "BTCUSDT", Side: "long", Amount: "0.01"}}
+	a.confirmRealTrade()
+	if s.Pending == nil {
+		t.Fatal("busy account silently discarded the manual confirmation")
+	}
+	if s.Message == "" {
+		t.Fatal("busy account left no reason for the discarded confirmation")
+	}
+}

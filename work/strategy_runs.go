@@ -598,59 +598,18 @@ func (a *application) refreshAutoAccount(st *autoAccountState, ids []realIdentit
 	})
 }
 
-// balanceForMode returns the balance a contract in the given margin mode can
-// actually use to open, plus whether the venue reported that figure. Bitget
-// classic reports the wallet-style "available" separately from
-// crossedMaxAvailable / isolatedMaxAvailable; only the latter matches the
-// exchange's account page and can fund a position. A missing figure for the
-// selected mode falls back to the wallet amount — never to the other mode's
-// figure, because cross margin may include offset from existing positions and
-// would overstate isolated buying power.
+// balanceForMode keeps a single entry point for auto sizing. The shared
+// Balance struct carries only the venue's free amount; venues that expose a
+// separate available-to-open figure report it in their own PR.
 func balanceForMode(b trading.Balance, mode string) (string, bool) {
-	// No contract margin context (spot account): the per-mode figures do not
-	// apply even if a venue echoes them on a spot row.
-	if mode == "" || (b.CrossOpen == "" && b.IsoOpen == "") {
-		return b.Free, false
-	}
-	if strings.Contains(strings.ToLower(mode), "isolat") || strings.EqualFold(mode, "iso") {
-		if b.IsoOpen != "" {
-			return b.IsoOpen, true
-		}
-		return b.Free, false
-	}
-	if b.CrossOpen != "" {
-		return b.CrossOpen, true
-	}
 	return b.Free, false
 }
 
-// balanceOpenMarginText renders both margin-mode figures for account pages,
-// which have no single symbol from which to pick a mode. Rows from spot venues
-// (or exchanges without the separate figures) keep showing the wallet amount.
-func balanceOpenMarginText(b trading.Balance) string {
-	if b.CrossOpen == "" && b.IsoOpen == "" {
-		return b.Free
-	}
-	var parts []string
-	if b.CrossOpen != "" {
-		parts = append(parts, lang.T("全仓")+" "+b.CrossOpen)
-	}
-	if b.IsoOpen != "" {
-		parts = append(parts, lang.T("逐仓")+" "+b.IsoOpen)
-	}
-	return strings.Join(parts, " · ")
-}
+// balanceOpenMarginText renders the wallet amount on account pages.
+func balanceOpenMarginText(b trading.Balance) string { return b.Free }
 
-// balanceModeLabel names the figure used for sizing so the order note cannot
-// confuse the wallet balance with the exchange's available-to-open margin.
+// balanceModeLabel names the figure used for sizing in the order note.
 func balanceModeLabel(balances []trading.Balance, asset, mode string) string {
-	for _, b := range balances {
-		if strings.EqualFold(b.Asset, asset) {
-			if _, reported := balanceForMode(b, mode); reported {
-				return lang.T("可开仓保证金")
-			}
-		}
-	}
 	return lang.T("可用余额")
 }
 
@@ -874,7 +833,6 @@ func (a *application) runPineEnv(run *autoTradeRuntime, bars []market.Bar) pine.
 	// syminfo.mincontract is the frozen account's exchange lot rule, so a
 	// strategy sizing by it rounds to a quantity that venue accepts.
 	if sp, ok := trading.OrderSpec(run.Cfg.Account.Exchange, run.Native); ok && sp.MinQty > 0 {
-		env.MinContract = sp.MinQty
 	}
 	if in, ok := market.InstrumentOf(run.Symbol); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
@@ -2183,8 +2141,8 @@ func (a *application) buildAutoOrdersView(t *ui.Theme, k palette) {
 				ui.Text(lang.T("方向")).Style(mygostyle.FontSize(11)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Width(46)).Style(mygostyle.Shrink(0)).Style(mygostyle.SingleLine(true))
 				ui.Text(lang.T("数量")).Style(mygostyle.FontSize(11)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Width(62)).Style(mygostyle.Shrink(0)).Style(mygostyle.TextAlign(mygostyle.End)).Style(mygostyle.SingleLine(true))
 				ui.Text(lang.T("价格")).Style(mygostyle.FontSize(11)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Width(66)).Style(mygostyle.Shrink(0)).Style(mygostyle.TextAlign(mygostyle.End)).Style(mygostyle.SingleLine(true))
-				ui.Text(lang.T("估算盈亏")).Style(mygostyle.FontSize(11)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Width(72)).Style(mygostyle.Shrink(0)).Style(mygostyle.TextAlign(mygostyle.End)).Style(mygostyle.SingleLine(true))
-				ui.Text(lang.T("累计盈亏")).Style(mygostyle.FontSize(11)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Width(78)).Style(mygostyle.Shrink(0)).Style(mygostyle.TextAlign(mygostyle.End)).Style(mygostyle.SingleLine(true))
+				ui.Text(lang.T("估算盈亏")).Style(mygostyle.FontSize(11)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Width(72)).Style(mygostyle.Shrink(0)).Style(mygostyle.TextAlign(mygostyle.End)).Style(mygostyle.SingleLine(true)).Tooltip(lang.T("盈亏扣除了按每边 0.05% 估算的双边手续费，未读取交易所实际成交费率"))
+				ui.Text(lang.T("累计盈亏")).Style(mygostyle.FontSize(11)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Width(78)).Style(mygostyle.Shrink(0)).Style(mygostyle.TextAlign(mygostyle.End)).Style(mygostyle.SingleLine(true)).Tooltip(lang.T("盈亏扣除了按每边 0.05% 估算的双边手续费，未读取交易所实际成交费率"))
 			})
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(2, 0, 6, 0)).Children(func() {
 				for i, o := range rows {

@@ -745,6 +745,13 @@ func (a *application) confirmRealTrade() {
 		return
 	}
 	action := *s.Pending
+	// A strategy write in flight makes realCanWrite false. Keep the dialog's
+	// pending action so the user's confirmation is not silently discarded,
+	// and say why the order was not sent.
+	if !action.Auto && (!a.realCanWrite() || action.Identity != s.identity) {
+		s.Message = lang.T("账户数据未就绪或已切换账户，确认未提交；请重新核对后再确认")
+		return
+	}
 	s.Pending = nil
 	a.submitRealAction(action)
 }
@@ -788,6 +795,7 @@ func (a *application) submitRealAction(action realAction) {
 		}
 	} else {
 		if !a.realCanWrite() || action.Identity != s.identity {
+			fail(lang.T("账户数据未就绪或已切换账户，订单未提交"))
 			return
 		}
 	}

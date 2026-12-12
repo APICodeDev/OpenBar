@@ -1434,68 +1434,6 @@ func TestAutoRunActivityIgnoresRejectedOrders(t *testing.T) {
 // symbol's margin mode, not the wallet-style "available" amount. On Bitget
 // classic these differ: the wallet figure can be smaller because it excludes
 // margin released from unrealized PnL, which is what the account page shows.
-func TestAutoBalanceUsesOpenMargin(t *testing.T) {
-	a, _ := armedAuto(t)
-	run := a.autoState()
-	st := a.autoAccountStateFor(run.Cfg.Account)
-	st.Config.Market = trading.Perpetual
-	st.MarginMode = "cross"
-	st.Balances = []trading.Balance{{
-		Asset: "USDT", Free: "180", Total: "180.5", CrossOpen: "10580.56", IsoOpen: "9400.25",
-	}}
-
-	_, free, _ := a.autoBalance(st, "BTCUSDT")
-	if math.Abs(free-10580.56) > 1e-6 {
-		t.Fatalf("cross free = %v, want 10580.56", free)
-	}
-	st.MarginMode = "isolated"
-	_, free, _ = a.autoBalance(st, "BTCUSDT")
-	if math.Abs(free-9400.25) > 1e-6 {
-		t.Fatalf("isolated free = %v, want 9400.25", free)
-	}
-
-	// A position's own mode takes precedence over the account-level setting.
-	st.MarginMode = "cross"
-	st.Positions = []trading.Position{{Symbol: "BTCUSDT", MarginMode: "isolated"}}
-	_, free, _ = a.autoBalance(st, "BTCUSDT")
-	if math.Abs(free-9400.25) > 1e-6 {
-		t.Fatalf("position mode free = %v, want 9400.25", free)
-	}
-	// A different symbol must not borrow that position's mode.
-	_, free, _ = a.autoBalance(st, "ETHUSDT")
-	if math.Abs(free-10580.56) > 1e-6 {
-		t.Fatalf("other symbol free = %v, want 10580.56", free)
-	}
-
-	// A missing figure for the selected mode falls back to the wallet amount,
-	// never to the other mode's (cross margin may include position offset).
-	st.Positions = nil
-	st.Balances = []trading.Balance{{Asset: "USDT", Free: "180", CrossOpen: "10580.56"}}
-	st.MarginMode = "isolated"
-	_, free, _ = a.autoBalance(st, "BTCUSDT")
-	if math.Abs(free-180) > 1e-6 {
-		t.Fatalf("isolated fallback free = %v, want wallet 180", free)
-	}
-
-	// Spot has no separate open-able figure: always use the wallet amount.
-	st.Config.Market = trading.Spot
-	_, free, _ = a.autoBalance(st, "BTCUSDT")
-	if math.Abs(free-180) > 1e-6 {
-		t.Fatalf("spot free = %v, want wallet available 180", free)
-	}
-}
-
-func TestOpenMarginTextShowsBothModes(t *testing.T) {
-	b := trading.Balance{Asset: "USDT", Free: "180", CrossOpen: "10580.56", IsoOpen: "9400.25"}
-	got := balanceOpenMarginText(b)
-	if !strings.Contains(got, "10580.56") || !strings.Contains(got, "9400.25") {
-		t.Fatalf("open margin text = %q, want both modes", got)
-	}
-	if got := balanceOpenMarginText(trading.Balance{Free: "180"}); got != "180" {
-		t.Fatalf("wallet fallback = %q, want 180", got)
-	}
-}
-
 // A run's edited notification and signal-alert settings must be frozen at
 // arm time and used by its own alerts, even after the global dialog changes.
 func TestRunEditFreezesNotificationAndSignalAlerts(t *testing.T) {
