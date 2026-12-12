@@ -2085,8 +2085,26 @@ func (a *application) autoManagerView(t *ui.Theme, k palette) {
 const autoOrderSymbolMinWidth = 120
 
 // autoOrdersView is the "自动交易记录" tab: every mirrored strategy order in a
-// table with a CSV export, independent of the run manager.
+// table with a CSV export, independent of the run manager. The archive picker
+// swaps the table's rows, so the page needs a signal to rebuild its snapshot.
 func (a *application) autoOrdersView(t *ui.Theme, k palette) {
+	archiveValue := modelValue(a, func() string {
+		rows := a.autoOrders
+		if a.autoArchiveDate != "" {
+			rows = a.autoArchiveOrders
+		}
+		if len(rows) == 0 {
+			return a.autoArchiveDate + "|0"
+		}
+		return a.autoArchiveDate + "|" + strconv.Itoa(len(rows)) + "|" + rows[0].Key + "|" + rows[0].Time
+	})
+	ui.Dynamic(func() {
+		archiveValue.Get()
+		a.buildAutoOrdersView(t, k)
+	})
+}
+
+func (a *application) buildAutoOrdersView(t *ui.Theme, k palette) {
 	a.loadAutoOrders()
 	rows := a.autoOrders
 	if a.autoArchiveDate != "" {
@@ -2130,6 +2148,7 @@ func (a *application) autoOrdersView(t *ui.Theme, k palette) {
 				ui.Text(lang.T("历史存档")).Style(mygostyle.FontSize(11)).Style(mygostyle.TextColor(t.TextMuted)).Style(mygostyle.Shrink(0))
 				ui.Button(lang.T("最近记录")).Key("auto-archive-current").Style(mygostyle.FontSize(11)).OnClick(func() {
 					a.autoArchiveDate, a.autoArchiveOrders = "", nil
+					a.publishUI()
 				})
 				for i, d := range dates {
 					if i >= 8 {
@@ -2142,6 +2161,7 @@ func (a *application) autoOrdersView(t *ui.Theme, k palette) {
 					}
 					ui.Button(label).Key("auto-archive-" + d).Style(mygostyle.FontSize(11)).Label(d).OnClick(func() {
 						a.autoArchiveDate, a.autoArchiveOrders = d, nil
+						a.publishUI()
 					})
 				}
 			})

@@ -240,3 +240,33 @@ func TestAutoOrdersViewShowsDatedArchive(t *testing.T) {
 		t.Fatalf("view switched the active journal: %d rows, date=%q", len(a.autoOrders), a.autoArchiveDate)
 	}
 }
+
+// Switching back to the current journal must repaint the archive title and
+// rows: the picker changes the model, but retained mode only rebuilds when a
+// signal it reads moves.
+func TestAutoArchiveSwitchRepaints(t *testing.T) {
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.autoOrdersLoaded, a.autoOrders = true, datedAutoOrders("2026-12-09", 2)
+	a.saveAutoOrders()
+	if err := a.writeAutoArchive("2026-12-08", datedAutoOrders("2026-12-08", 2)); err != nil {
+		t.Fatal(err)
+	}
+	a.autoArchiveDate = "2026-12-08"
+	a.autoState().Dialog = true
+	a.autoTab = 2
+	tt := newTester(a, true)
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "2026-12-08 存档") {
+		t.Fatalf("archive view not shown: %v", tt.Texts())
+	}
+
+	click(t, tt, "最近记录")
+	if a.autoArchiveDate != "" {
+		t.Fatalf("archive date = %q, want current journal", a.autoArchiveDate)
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "策略自动交易订单记录") || strings.Contains(texts, "2026-12-08 存档") {
+		t.Fatalf("records page did not repaint after archive switch: %v", tt.Texts())
+	}
+}
