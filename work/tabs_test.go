@@ -499,6 +499,9 @@ func TestTabsFollowTheirMarkets(t *testing.T) {
 	before, _ := tt.Find("显示标签 ETH")
 	a.post(func() { a.quotes["ETHUSDT"] = market.Ticker{Symbol: "ETHUSDT", Open: 2, Last: 12345.678} })
 	tt.Frame()
+	if want := a.commaPrice("ETHUSDT", 12345.678); !tt.HasText(want) {
+		t.Fatalf("the strip did not show the new price %q: %q", want, tt.Texts())
+	}
 	if after, _ := tt.Find("显示标签 ETH"); after.W != before.W {
 		t.Fatalf("the tab went from %v wide to %v as its price moved", before.W, after.W)
 	}
