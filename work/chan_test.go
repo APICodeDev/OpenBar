@@ -63,6 +63,26 @@ func TestChanZoneAndThirdBuy(t *testing.T) {
 	assertIncrementalObjectsMatch(t, "chan", bars, nil)
 }
 
+// The pullback that makes a type-3 buy point is the first stroke of the next
+// zone (#73): from its top at 105 down to 95, up to 115 and down to 98, the
+// zone is 98–105, beginning at that top, not 98–115 from the strokes after.
+func TestChanZoneAfterThirdBuyStartsWithThePullback(t *testing.T) {
+	bars := chanPath(100, 80, 90, 84, 92, 85, 105, 95, 115, 98, 125, 118, 130)
+	_, m := runShippedScript(t, "chan", bars, nil)
+	boxes := m.Boxes()
+	if len(boxes) != 2 {
+		t.Fatalf("%d zones, want two: %+v", len(boxes), boxes)
+	}
+	z := boxes[1]
+	if math.Abs(z.Top-105) > 0.5 || math.Abs(z.Bottom-98) > 0.5 {
+		t.Fatalf("zone %.2f–%.2f, want 98–105", z.Bottom, z.Top)
+	}
+	if math.Abs(bars[z.Left].H-105.2) > 0.01 {
+		t.Fatalf("the zone begins at bar %d (high %.2f), not at the pullback's top", z.Left, bars[z.Left].H)
+	}
+	assertIncrementalObjectsMatch(t, "chan", bars, nil)
+}
+
 // Strokes alternate up and down, and each spans at least the bars the
 // input asks between its fractals.
 func TestChanStrokesAlternate(t *testing.T) {

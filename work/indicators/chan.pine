@@ -188,11 +188,13 @@ if biNew and nb >= 7
 
 // 5. 中枢：连续三笔的重叠区间 [ZD, ZG]，之后的笔与它重叠就延伸；
 // 第一笔完全离开它时中枢结束，这一笔回抽不进中枢就是三类买卖点。
+// 这一笔也是下一个中枢最早的第一笔（zsFrom）：三买之后中枢上移，
+// 上沿取这笔起点的高点。
 var bool zsOn = false
 var float zg = na
 var float zd = na
 var box zsBox = na
-var int lastLeave = -1
+var int zsFrom = 0
 bool zsNew = false
 bool buy3 = false
 bool sell3 = false
@@ -207,7 +209,7 @@ if biNew and nb >= 4
                 zsBox.set_right(bB.get(j + 1))
         else
             zsOn := false
-            lastLeave := j
+            zsFrom := j
             if bT.get(j + 1) == -1 and lo > zg
                 buy3 := true
                 if showBsp
@@ -216,7 +218,7 @@ if biNew and nb >= 4
                 sell3 := true
                 if showBsp
                     label.new(bB.get(j + 1), hi, "3S", style = label.style_label_down, color = sellColor, textcolor = color.white, size = size.small)
-    if not zsOn and j - 2 > lastLeave
+    if not zsOn and j - 2 >= zsFrom
         g = math.min(math.max(bP.get(j - 2), bP.get(j - 1)), math.max(bP.get(j - 1), bP.get(j)), hi)
         d = math.max(math.min(bP.get(j - 2), bP.get(j - 1)), math.min(bP.get(j - 1), bP.get(j)), lo)
         if g > d
