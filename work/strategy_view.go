@@ -35,13 +35,19 @@ type strategyRangeState struct {
 	result           *pine.StrategyResult
 }
 
-// strategyRangeBounds resolves the selected range against the loaded bars.
+// strategyRangeBounds resolves the selected range against the loaded bars, in
+// the days of this machine's zone, as the trade tables tell time.
 func (a *application) strategyRangeBounds(bars []market.Bar) (time.Time, time.Time, bool) {
+	return a.strategyRangeIn(bars, time.Local)
+}
+
+// strategyRangeIn is strategyRangeBounds in the days of loc.
+func (a *application) strategyRangeIn(bars []market.Bar, loc *time.Location) (time.Time, time.Time, bool) {
 	r := &a.stratRange
 	if len(bars) == 0 {
 		return time.Time{}, time.Time{}, false
 	}
-	endDay, first := localDay(bars[len(bars)-1].T), localDay(bars[0].T)
+	endDay, first := dayIn(bars[len(bars)-1].T, loc), dayIn(bars[0].T, loc)
 	if r.Preset == "" {
 		r.Preset = "1y"
 	}
@@ -56,8 +62,8 @@ func (a *application) strategyRangeBounds(bars []market.Bar) (time.Time, time.Ti
 		r.invalid = ""
 		return start, endDay.AddDate(0, 0, 1).Add(-time.Millisecond), true
 	}
-	from, e1 := time.ParseInLocation(strategyDateLayout, r.From, time.Local)
-	to, e2 := time.ParseInLocation(strategyDateLayout, r.To, time.Local)
+	from, e1 := time.ParseInLocation(strategyDateLayout, r.From, loc)
+	to, e2 := time.ParseInLocation(strategyDateLayout, r.To, loc)
 	if e1 != nil || e2 != nil || from.After(to) {
 		r.invalid = lang.T("日期格式应为 YYYY-MM-DD，且开始日期不晚于结束日期")
 		return time.Time{}, time.Time{}, false
@@ -66,11 +72,11 @@ func (a *application) strategyRangeBounds(bars []market.Bar) (time.Time, time.Ti
 	return from, to.AddDate(0, 0, 1).Add(-time.Millisecond), true
 }
 
-// localDay is the local midnight that starts the day of ms: the range's
-// dates are the days the trade table's local times fall on.
-func localDay(ms int64) time.Time {
-	t := time.UnixMilli(ms).Local()
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
+// dayIn is the midnight in loc that starts the day of ms: the range's dates
+// are the days the trade table's times fall on.
+func dayIn(ms int64, loc *time.Location) time.Time {
+	t := time.UnixMilli(ms).In(loc)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
 }
 
 // strategyRangedResult reruns the strategy on just the bars in the selected
