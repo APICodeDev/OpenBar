@@ -59,7 +59,7 @@ func TestBiquoteChart(t *testing.T) {
 	a.open("Biquote:XAUUSD", "5m")
 	defer a.park()
 	tt := newTester(a, true)
-	for i := 0; i < 200 && (len(a.bars) < 10 || a.loading); i++ {
+	for i := 0; i < 200 && (len(a.bars) < 10 || a.loading || a.tick("Biquote:XAUUSD") == 0); i++ {
 		tt.Frame()
 		select {
 		case f := <-queue:

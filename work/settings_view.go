@@ -61,7 +61,7 @@ func (a *application) openSettings() {
 	c := a.set.OrderConfirm
 	a.confirmAll, a.confirmBuy, a.confirmSell = !c.SkipAll, !c.SkipBuy, !c.SkipSell
 	a.confirmClose, a.confirmStop, a.confirmCancel = !c.SkipClose, !c.SkipStop, !c.SkipCancel
-	a.signalHookBefore, a.signalWebhookBefore = a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook
+	a.signalHookBefore, a.signalWebhookBefore, a.signalMessageBefore = a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook, a.set.AutoTrade.SignalMessage
 	a.langBefore = a.lang.chosen()
 }
 
@@ -122,7 +122,7 @@ func (a *application) closeSettings(keep bool) {
 		a.set.TqUser, a.set.TqPass = a.beforeTq[0], a.beforeTq[1]
 		a.set.LocalAPI, a.set.LocalAPIPort = a.beforeAPI, a.beforeAPIPort
 		a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
-		a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook = a.signalHookBefore, a.signalWebhookBefore
+		a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook, a.set.AutoTrade.SignalMessage = a.signalHookBefore, a.signalWebhookBefore, a.signalMessageBefore
 		if a.lang.chosen() != a.langBefore {
 			a.lang.choose(a.langBefore)
 		}
@@ -714,4 +714,15 @@ func (a *application) tradePage(t *ui.Theme, k palette) {
 	})
 	ui.Text(lang.T("格式：ticker、action、price、time、strategy 等字段；发送失败不影响下单。")).
 		Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(2, 0, 0, 162))
+	row("信号内容", func() {
+		messageValue := ui.NewSignal(a.set.AutoTrade.SignalMessage)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.TextArea(messageValue).OnChange(func() { a.set.AutoTrade.SignalMessage = messageValue.Peek() }).
+				Placeholder(defaultSignalMessage).Key("signal-message").
+				Style(s.Grow(1), s.MinWidth(0), s.Height(78), s.FontSize(12), s.Background(k.field)).
+				Label(lang.T("信号内容"))
+			ui.Text(lang.F("可用参数：%s", signalPlaceholders)).
+				Style(s.FontSize(10.5), s.TextColor(t.TextMuted), s.MinWidth(0))
+		})
+	})
 }
