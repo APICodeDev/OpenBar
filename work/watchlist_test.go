@@ -293,7 +293,16 @@ func TestWatchColumn(t *testing.T) {
 		tt.Frame()
 		edge, _ = tt.Find("拖动调整自选列表的宽度")
 	}
+	// The fold button rides the edge as it moves.
+	onEdge := func(when string) {
+		t.Helper()
+		if b, ok := tt.Find("折叠自选列表"); !ok || math.Abs(float64(b.X+b.W/2-edge.X)) > 1 {
+			t.Fatalf("%s: the fold button at %+v, the edge at %v", when, b, edge.X)
+		}
+	}
+	onEdge("as it starts")
 	drag(-60)
+	onEdge("dragged 60 left")
 	if a.set.Chart.WatchW != watchW+60 || loadSettings(a.file).Chart.WatchW != watchW+60 || math.Abs(float64(edge.X-(1320-watchW-60))) > 1 {
 		t.Fatalf("dragged 60 left: %v wide, saved %v, edge at %v", a.set.Chart.WatchW, loadSettings(a.file).Chart.WatchW, edge.X)
 	}
@@ -304,6 +313,7 @@ func TestWatchColumn(t *testing.T) {
 	if a.set.Chart.WatchW != watchMinW {
 		t.Fatalf("dragged far right: %v wide, want %v", a.set.Chart.WatchW, watchMinW)
 	}
+	onEdge("dragged far right")
 	if _, ok := tt.Find("按涨跌排序"); ok {
 		t.Fatal("the moves in price still show, narrow")
 	}
@@ -318,6 +328,11 @@ func TestWatchColumn(t *testing.T) {
 	if w := a.watchWidth(); w != 900-chartMinW {
 		t.Fatalf("in a window 900 wide the column is %v, want %v", w, 900-chartMinW)
 	}
+	edge, _ = tt.Find("拖动调整自选列表的宽度")
+	if math.Abs(float64(edge.X-chartMinW)) > 1 {
+		t.Fatalf("in a window 900 wide the column's edge is at %v, want %v", edge.X, chartMinW)
+	}
+	onEdge("in a narrow window")
 
 	tt.Resize(1320, 820)
 	a.set.Chart.WatchW = watchW
