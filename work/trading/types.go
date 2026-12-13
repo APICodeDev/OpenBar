@@ -342,6 +342,12 @@ func (c *Client) validateSymbol(symbol string) error {
 		if strings.ContainsAny(symbol, "-_") || len(symbol) < 6 {
 			return errors.New("Use a Kraken pair such as XBTUSD")
 		}
+	case KrakenFutures:
+		// Kraken Derivatives futures symbols: PF_XBTUSD (linear) or PI_XBTUSD
+		// (inverse); must carry the PF_/PI_ prefix and an underscore.
+		if !strings.Contains(symbol, "_") || (!strings.HasPrefix(symbol, "PF_") && !strings.HasPrefix(symbol, "PI_")) {
+			return errors.New("Use a Kraken Futures symbol such as PF_XBTUSD")
+		}
 	case Gate:
 		// Gate native symbols use BTC_USDT; internal normalized symbols use BTCUSDT.
 		native := strings.Replace(symbol, "_", "", 1)
@@ -429,6 +435,8 @@ func (c *Client) Place(ctx context.Context, r OrderRequest) (Order, error) {
 		return c.krakenPlace(ctx, r)
 	case CoinbaseInt:
 		return c.coinbaseIntPlace(ctx, r)
+	case KrakenFutures:
+		return c.krakenFuturesPlace(ctx, r)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaPlace(ctx, r)
@@ -538,6 +546,8 @@ func (c *Client) ProtectWithClientIDs(ctx context.Context, p Position, stopLoss,
 			o, e = c.krakenProtect(ctx, p, v.price, v.kind, id)
 		case CoinbaseInt:
 			o, e = c.coinbaseIntProtect(ctx, p, v.price, v.kind, id)
+		case KrakenFutures:
+			o, e = c.krakenFuturesProtect(ctx, p, v.price, v.kind, id)
 		default:
 			if c.cfg.AccountMode == "unified" {
 				o, e = c.utaProtect(ctx, p, v.price, v.kind, id)

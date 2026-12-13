@@ -1,6 +1,10 @@
 package trading
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -85,3 +89,16 @@ const testPEMKey = "-----BEGIN EC PRIVATE KEY-----\n" +
 	"AwEHoUQDQgAEC0ZzJmedh4rzNggTAb2cNYRQgSMOWSPA0tK3ftDlqCJyaKAkX48c\n" +
 	"XVvnNEe7IickP0SvLRYjnohG7VYmNCg3fg==\n" +
 	"-----END EC PRIVATE KEY-----\n"
+
+// Independent Kraken Futures signature helpers used by the vector test.
+func krakenFuturesVectorMAC(secret []byte, preimage string) string {
+	h := sha256.Sum256([]byte(preimage))
+	m := hmac.New(sha512.New, secret)
+	_, _ = m.Write(h[:])
+	return base64.StdEncoding.EncodeToString(m.Sum(nil))
+}
+
+func krakenFuturesSignatureVector(secretB64, endpoint, postData string) string {
+	secret, _ := base64.StdEncoding.DecodeString(secretB64)
+	return krakenFuturesVectorMAC(secret, postData+"/api/"+endpoint)
+}
