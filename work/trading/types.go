@@ -323,6 +323,12 @@ func (c *Client) validateSymbol(symbol string) error {
 		if c.cfg.Market == Spot && strings.Count(symbol, "-") != 1 {
 			return errors.New("Use an OKX spot symbol such as BTC-USDT")
 		}
+	case Gate:
+		// Gate native symbols use BTC_USDT; internal normalized symbols use BTCUSDT.
+		native := strings.Replace(symbol, "_", "", 1)
+		if !strings.HasSuffix(native, "USDT") || strings.Count(native, "USDT") != 1 {
+			return errors.New("Use a Gate symbol such as BTC_USDT; perpetuals must settle in USDT")
+		}
 	default:
 		if strings.Contains(symbol, "-") || (c.cfg.Market == Perpetual && !strings.HasSuffix(symbol, "USDT")) {
 			return errors.New("Use a native symbol such as BTCUSDT; perpetuals must settle in USDT")
@@ -396,6 +402,8 @@ func (c *Client) Place(ctx context.Context, r OrderRequest) (Order, error) {
 		return c.okxPlace(ctx, r)
 	case Bybit:
 		return c.bybitPlace(ctx, r)
+	case Gate:
+		return c.gatePlace(ctx, r)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaPlace(ctx, r)
@@ -497,6 +505,8 @@ func (c *Client) ProtectWithClientIDs(ctx context.Context, p Position, stopLoss,
 			o, e = c.okxProtect(ctx, p, v.price, v.kind, id)
 		case Bybit:
 			o, e = c.bybitProtect(ctx, p, v.price, v.kind, id)
+		case Gate:
+			o, e = c.gateProtect(ctx, p, v.price, v.kind, id)
 		default:
 			if c.cfg.AccountMode == "unified" {
 				o, e = c.utaProtect(ctx, p, v.price, v.kind, id)

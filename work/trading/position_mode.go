@@ -25,6 +25,8 @@ func (c *Client) PositionMode(ctx context.Context) (string, error) {
 		return "net", nil
 	case Bybit:
 		return c.bybitPositionMode(ctx)
+	case Gate:
+		return c.gatePositionMode(ctx)
 	case Coinbase, Kraken:
 		return "net", nil
 	case OKX:

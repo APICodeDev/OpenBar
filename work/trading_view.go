@@ -872,6 +872,7 @@ func (a *application) tradingDialog(t *ui.Theme, k palette) {
 						exchanges := []tradeOption{
 							{string(trading.Binance), brokerName(trading.Binance)}, {string(trading.OKX), brokerName(trading.OKX)},
 							{string(trading.Bitget), brokerName(trading.Bitget)}, {string(trading.Bybit), brokerName(trading.Bybit)},
+							{string(trading.Gate), brokerName(trading.Gate)},
 						}
 						activeExchange := string(s.Config.Exchange)
 						if isKrakenGroup(s.Config.Exchange) {
