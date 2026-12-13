@@ -78,3 +78,10 @@ func requireVenueRejection(t *testing.T, err error, want string) {
 	}
 	_ = want
 }
+
+// A locally generated P-256 EC key used only by Coinbase mock tests.
+const testPEMKey = "-----BEGIN EC PRIVATE KEY-----\n" +
+	"MHcCAQEEIOMkIjVZNTn5hM4+QcUGpnbKVK8VbZZjIwpnN1OzH19AoAoGCCqGSM49\n" +
+	"AwEHoUQDQgAEC0ZzJmedh4rzNggTAb2cNYRQgSMOWSPA0tK3ftDlqCJyaKAkX48c\n" +
+	"XVvnNEe7IickP0SvLRYjnohG7VYmNCg3fg==\n" +
+	"-----END EC PRIVATE KEY-----\n"
