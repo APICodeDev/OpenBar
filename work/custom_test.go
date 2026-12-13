@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -949,4 +950,32 @@ plot(showD ? ta.sma(close, len * 2) : na, "D")
 	if _, ok := tt.Find("开关 Layers 1W"); ok {
 		t.Fatal("the switches stay after unpinning")
 	}
+}
+
+// The script editor's code box sits inside its dialog, its margins kept on
+// both sides, not past the right edge (#92); so does the intraday chart.
+func TestDialogBoxesInside(t *testing.T) {
+	a, tt := dailyApp(t)
+	winW := float32(tt.Image().Bounds().Dx())
+	inside := func(what, label string, panelW float32) {
+		t.Helper()
+		tt.Frame()
+		tt.Frame()
+		r, ok := tt.Find(label)
+		left, right := (winW-panelW)/2, (winW+panelW)/2
+		if !ok || r.X < left+15 || r.X+r.W > right-15 {
+			t.Fatalf("%s at %+v, the dialog from %v to %v", what, r, left, right)
+		}
+	}
+	a.openEditor("", newScript())
+	inside("the code box", "Pine 代码", min(980, winW-60))
+	a.closeEditor(true)
+
+	n := len(a.bars)
+	b := a.bars[n-2]
+	if !a.openIntraday(a.view.x(n-2, a.plotW, n), a.shown.y((b.H+b.L)/2, a.axis), time.Time{}) {
+		t.Fatal("no candle to open")
+	}
+	fillMinutes(tt, a.intra)
+	inside("the intraday chart", "分时图", min(880, winW-60))
 }
