@@ -396,6 +396,10 @@ func (a *application) fibSettings(t *ui.Theme, k palette, d *drawing, key func(s
 		a.dropdown("标签字号", fibSizes, strconv.Itoa(int(fibSize(d))), func(v string) { d.Size, _ = strconv.ParseFloat(v, 64) }).Style(mygostyle.Width(80), mygostyle.MinWidth(80)).Tooltip(lang.T("字号"))
 	})
 	a.boolCheck(key("统一颜色"), "各档位都用线条的颜色", &d.OneColor)
+	if d.Kind == "gann_box" {
+		a.triCheck(key("价格水平"), "价格水平（横线和价格）", &d.PriceLevels, true)
+		a.triCheck(key("时间水平"), "时间水平（竖线和时间）", &d.TimeLevels, true)
+	}
 	section(t, "档位")
 	id := d.ID
 	half := (len(d.Levels) + 1) / 2

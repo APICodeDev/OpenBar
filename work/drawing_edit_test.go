@@ -586,6 +586,27 @@ func TestGannBox(t *testing.T) {
 	if takes(inside) || !takes(onLevel) {
 		t.Fatalf("without its background: inside %v, on a level %v", takes(inside), takes(onLevel))
 	}
+	// Its price levels turned off in its settings (#96): the times alone
+	// show, its lines across neither drawn nor taking a click.
+	a.openDrawing(d.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "价格水平（横线和价格）")
+	click(t, tt, "确认")
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	if n := inkIn(tt, ui.Rect{X: lx, Y: ly - 1, W: 30, H: 3}, mygostyle.Hex("#ff9800")); n > 2 {
+		t.Errorf("price levels off: %d pixels of the price level 0.25", n)
+	}
+	if n := inkIn(tt, ui.Rect{X: gx - 1, Y: top + 60, W: 3, H: 30}, mygostyle.Hex("#4caf50")); n < 20 {
+		t.Errorf("price levels off: %d pixels of the time level 0.5", n)
+	}
+	if takes(onLevel) {
+		t.Fatal("price levels off: a click on the hidden level 0.5 took it")
+	}
+	if kept := loadSettings(a.file).Drawings["BTCUSDT"]; len(kept) != 1 || kept[0].PriceLevels != triOff || kept[0].TimeLevels != triDefault {
+		t.Fatalf("kept price levels %v, time levels %v", kept[0].PriceLevels, kept[0].TimeLevels)
+	}
 	tt.Advance(time.Second)
 	dragPlot(tt, a, x1, y1, 40, 20)
 	got := drawings(a)[0]

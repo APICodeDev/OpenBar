@@ -68,8 +68,12 @@ type drawing struct {
 	Reverse   bool       `json:",omitzero"`
 	LevelText int        `json:",omitzero"`
 	LabelSide int        `json:",omitzero"`
-	Trend     tri        `json:",omitzero"`
-	BandMult  float64    `json:",omitzero"` // an anchored VWAP's ±Nσ band multiplier (0 for none)
+	// A Gann box's levels across, at prices, and down, at times: shown
+	// unless turned off, as when only the times measure equal spans.
+	PriceLevels tri     `json:",omitzero"`
+	TimeLevels  tri     `json:",omitzero"`
+	Trend       tri     `json:",omitzero"`
+	BandMult    float64 `json:",omitzero"` // an anchored VWAP's ±Nσ band multiplier (0 for none)
 
 	HideOn []string `json:",omitzero"` // the intervals it is hidden on
 }
@@ -415,10 +419,11 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 			near(x0, y0, x1, y1) || near(x0, y1, x1, y0) {
 			return true
 		}
+		prices, times := d.PriceLevels.on(true), d.TimeLevels.on(true)
 		for _, lv := range shownLevels(d) {
 			f := levelShare(d, lv.V)
 			gx, gy := x0+(x1-x0)*f, y0+(y1-y0)*f
-			if near(gx, y0, gx, y1) || near(x0, gy, x1, gy) {
+			if times && near(gx, y0, gx, y1) || prices && near(x0, gy, x1, gy) {
 				return true
 			}
 		}
@@ -909,7 +914,8 @@ func gannLevels() []fibLevel {
 
 // drawGannBox draws a Gann box: the box between its corners, its
 // background, its levels across as prices and down as times, labeled by
-// the side and over the top, and its two diagonals.
+// the side and over the top, either set turned off by its settings, and its
+// two diagonals.
 func (a *application) drawGannBox(p *ui.Painter, plot ui.Rect, m mapper, d *drawing, x0, y0, x1, y1 float32, col mygostyle.Color, w float32) {
 	box := ui.Rect{X: min(x0, x1), Y: min(y0, y1), W: float32(math.Abs(float64(x1 - x0))), H: float32(math.Abs(float64(y1 - y0)))}
 	if backOn(d) {
@@ -925,16 +931,21 @@ func (a *application) drawGannBox(p *ui.Painter, plot ui.Rect, m mapper, d *draw
 		sp ui.Span
 	}
 	var times []timeLabel
+	priceOn, timeOn := d.PriceLevels.on(true), d.TimeLevels.on(true)
 	for _, lv := range shownLevels(d) {
 		f, c := levelShare(d, lv.V), levelColor(d, lv, col)
 		gx, gy := x0+(x1-x0)*f, y0+(y1-y0)*f
-		strokeLine(p, gx, box.Y, gx, box.Y+box.H, 1, c, d.Style)
-		strokeLine(p, box.X, gy, box.X+box.W, gy, 1, c, d.Style)
-		if text := fibText(d, lv, m.sc.at(gy-plot.Y, m.ax), dec); text != "" {
-			label(p, lx+dx, gy, span(text, size, c, 0), align)
+		if timeOn {
+			strokeLine(p, gx, box.Y, gx, box.Y+box.H, 1, c, d.Style)
+			if text := levelName(d, lv.V); text != "" {
+				times = append(times, timeLabel{gx, span(text, size, c, 0)})
+			}
 		}
-		if text := levelName(d, lv.V); text != "" {
-			times = append(times, timeLabel{gx, span(text, size, c, 0)})
+		if priceOn {
+			strokeLine(p, box.X, gy, box.X+box.W, gy, 1, c, d.Style)
+			if text := fibText(d, lv, m.sc.at(gy-plot.Y, m.ax), dec); text != "" {
+				label(p, lx+dx, gy, span(text, size, c, 0), align)
+			}
 		}
 	}
 	// The times over the top, left to right, each that has room beside the last.

@@ -446,6 +446,8 @@ var en = map[string]string{
 	"标签字号":               "Label font size",
 	"统一颜色":               "One color",
 	"各档位都用线条的颜色":         "All levels in the line's color",
+	"价格水平（横线和价格）":        "Price levels (lines across and prices)",
+	"时间水平（竖线和时间）":        "Time levels (lines down and times)",
 	"档位":                 "Levels",
 	"档位 %d":              "Level %d",
 	"%s 显示":              "%s visible",
