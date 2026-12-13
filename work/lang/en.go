@@ -311,6 +311,7 @@ var en = map[string]string{
 	"涨幅":         "Change %",
 	"均价":         "Avg price",
 	"分时":         "Intraday",
+	"分时图":        "Intraday chart",
 	"单击 K 线打开分时": "Click opens intraday",
 	"日线上双击一根 K 线总能打开那天的分时；勾上后单击也行": "On a daily chart a double click on a candle always opens that day's minutes; checked, a single click does too",
 
