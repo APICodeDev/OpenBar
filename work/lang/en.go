@@ -1707,8 +1707,8 @@ var en = map[string]string{
 	"可用接口":          "Endpoints",
 
 	// request.security on longer bars, and pinning the starred bar sizes.
-	"OpenBar 还不支持 %s":                                           "OpenBar does not support %s yet",
-	"request.security 要有品种、周期和表达式":                              "request.security takes a symbol, an interval and an expression",
+	"OpenBar 还不支持 %s":              "OpenBar does not support %s yet",
+	"request.security 要有品种、周期和表达式": "request.security takes a symbol, an interval and an expression",
 	"OpenBar 拿不到别的品种的数据（request.security 只支持 syminfo.tickerid）": "OpenBar cannot get other markets' data (request.security takes syminfo.tickerid only)",
 	"request.security 的周期要是固定的，如 \"D\"、\"240\"":                 "request.security's interval must be fixed, as \"D\" or \"240\"",
 	"request.security 的表达式要是数或 [a, b] 这样的几个数":                   "request.security's expression must be a number, or numbers as [a, b]",
@@ -2145,10 +2145,9 @@ var en = map[string]string{
 	"还没有现货成交":                "No spot trades yet",
 	"还没有永续成交":                "No perpetual trades yet",
 	"需要同一个币的币安现货和永续":         "Needs the coin's Binance spot pair and perpetual",
-	"默认":                     "Default",
-	"账户已移除":                  "Account removed",
+	"默认":    "Default",
+	"账户已移除": "Account removed",
 	"策略指标已被删除或改为非策略，运行已暂停；请重新选择策略":      "The strategy indicator was deleted or changed to a non-strategy. Run paused; select a strategy again.",
-	"平仓后持仓无法确认，已解除等待；请人工核对，后续信号按新收盘价处理": "Position after close could not be confirmed. Wait released; check manually. Later signals use the newest closed bar.",
 	"交易记录写入失败：%s；本次信号已暂存内存，写入恢复后会自动补齐。": "Order journal write failed: %s. Signals are held in memory and will be written once storage recovers.",
 	"选择 API 账户": "Select API account",
 	"还没有 API 账户。先在交易所 API 页面添加。": "No API account yet. Add one on the Exchange API page.",
