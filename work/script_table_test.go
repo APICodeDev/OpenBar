@@ -80,6 +80,50 @@ plot(close, color = color.rgb(255, 255, 0), linewidth = 4)
 	}
 }
 
+// An input the script reads to draw its table or not takes effect at once
+// from the indicator's settings, both ways, as its plots do (#93).
+func TestScriptTableFollowsInput(t *testing.T) {
+	a, dir := customApp(t)
+	files, _ := readScripts(dir, nil)
+	write(t, filepath.Join(dir, "Toggle Table.pine"), `//@version=6
+indicator("Toggle Table", overlay = true)
+show = input.bool(true, "Show the table")
+var table tb = table.new(position.middle_right, 1, 1)
+if barstate.islast and show
+    tb.cell(0, 0, "on", bgcolor = color.rgb(255, 0, 255), text_color = color.white, width = 6, height = 5)
+`)
+	files, _ = readScripts(dir, files)
+	a.takeScripts(files, false)
+	ind := findInd(a, "pine:Toggle Table")
+	if ind == nil {
+		t.Fatalf("not on the chart: %+v", a.indicators)
+	}
+	tt := newTester(a, true)
+	right, mid := int(chartLeft(a)+a.plotW), int(chartTop(a)+a.plotH/2)
+	shown := func() bool {
+		return findColor(tt.Image(), right-300, mid-40, right, mid+40, color.RGBA{255, 0, 255, 255}) >= 0
+	}
+	if !shown() {
+		t.Fatal("the table is not drawn")
+	}
+	toggle := func() {
+		t.Helper()
+		a.openIndicator(ind.ID)
+		tt.Frame()
+		tt.Frame()
+		click(t, tt, "Toggle Table Show the table")
+		click(t, tt, "确认")
+	}
+	toggle()
+	if shown() {
+		t.Fatal("unticked, the table still shows")
+	}
+	toggle()
+	if !shown() {
+		t.Fatal("ticked again, the table does not show")
+	}
+}
+
 // A table given na frame_width or border_width still renders instead of
 // turning its bounds into NaN.
 func TestScriptTableNaNWidths(t *testing.T) {
