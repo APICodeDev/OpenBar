@@ -109,6 +109,10 @@ func modelValue[T comparable](a *application, read func() T) *ui.Signal[T] {
 // publishUI hands the window what changed. Its readers mean the chart shown,
 // so they read on it even when a synced chart or another tab's published.
 func (a *application) publishUI() {
+	if a.trading.Open {
+		a.syncTradingIdentity()
+		a.autoRefreshTradeTab(a.trading.Tab)
+	}
 	a.on(a.activeCell(), func() {
 		for _, publish := range a.uiReaders {
 			publish()

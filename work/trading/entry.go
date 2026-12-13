@@ -56,7 +56,14 @@ func (c *Client) PlaceEntry(ctx context.Context, r OrderRequest, stopLoss, takeP
 				return EntryResult{}, errors.New("Stop loss and take profit must be on the correct side of the current Binance mark price")
 			}
 		}
-		if c.cfg.Exchange != Binance {
+		// Only venues whose Place attaches TP/SL to the entry order may carry
+		// r.stopLoss/r.takeProfit. Kraken Futures and Coinbase International
+		// turn those fields into an stp/stop_market order TYPE, which replaces
+		// the entry itself: the account neither opens nor gets protection.
+		// Every venue that cannot attach exits must defer protection until the
+		// entry fills, and tell the caller via Pending so the guardian can
+		// place the exits separately (the same path Binance has always used).
+		if exchangeAttachesEntryProtection(c.cfg.Exchange) {
 			r.stopLoss, r.takeProfit = stopLoss, takeProfit
 		} else if r.PositionSide == "" || r.PositionSide == "net" {
 			positions, e := c.Positions(ctx, r.Symbol)
@@ -69,7 +76,7 @@ func (c *Client) PlaceEntry(ctx context.Context, r OrderRequest, stopLoss, takeP
 			}
 			for _, p := range positions {
 				if p.Symbol == r.Symbol && p.PositionSide == "net" && p.Side != entrySide {
-					return EntryResult{}, errors.New("Close the opposing Binance net position before placing a protected entry")
+					return EntryResult{}, errors.New("Close the opposing net position before placing a protected entry")
 				}
 			}
 		}
@@ -80,7 +87,20 @@ func (c *Client) PlaceEntry(ctx context.Context, r OrderRequest, stopLoss, takeP
 	}
 	o = completeOrder(o, r)
 	o.StopLoss, o.TakeProfit = stopLoss, takeProfit
-	return EntryResult{Order: o, Pending: c.cfg.Exchange == Binance && (stopLoss != "" || takeProfit != "")}, nil
+	pending := !exchangeAttachesEntryProtection(c.cfg.Exchange) && (stopLoss != "" || takeProfit != "")
+	return EntryResult{Order: o, Pending: pending}, nil
+}
+
+// exchangeAttachesEntryProtection reports which venues accept preset TP/SL on
+// the entry order itself. The others must place protection after the fill;
+// passing preset exits to their Place either drops them or (Kraken Futures /
+// Coinbase International) rewrites the entry into a trigger order.
+func exchangeAttachesEntryProtection(x Exchange) bool {
+	switch x {
+	case OKX, Bitget, Bybit, Gate:
+		return true
+	}
+	return false
 }
 
 // ReplaceProtection keeps the old exits until every replacement is acknowledged.

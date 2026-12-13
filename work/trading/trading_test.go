@@ -36,7 +36,18 @@ func envelope(ex Exchange, data string) string {
 }
 func wireClient(t *testing.T, ex Exchange, market Market, f wireTransport) *Client {
 	t.Helper()
-	c, e := NewClient(Config{Exchange: ex, Market: market, APIKey: "key-private", Secret: "secret-private", Passphrase: "pass-private", Demo: true}, &http.Client{Transport: f})
+	// Clock sync is a public, unsigned read. Mock it locally so call counters
+	// in signature/retry tests only see the endpoint under test.
+	clock := wireTransport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/api/v3/time", "/fapi/v1/time":
+			return wireResponse(`{"serverTime":1796518923456}`), nil
+		case "/v5/market/time":
+			return wireResponse(`{"retCode":0,"result":{"time":"1796518923456"}}`), nil
+		}
+		return f(r)
+	})
+	c, e := NewClient(Config{Exchange: ex, Market: market, APIKey: "key-private", Secret: "secret-private", Passphrase: "pass-private", Demo: true}, &http.Client{Transport: clock})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -96,7 +107,7 @@ func TestPrivateBalancesAndSignatures(t *testing.T) {
 		{Binance, Perpetual, `[{"asset":"USDT","availableBalance":"80.25","balance":"100.25"}]`, "USDT", "80.25", "100.25"},
 		{OKX, Spot, `[{"details":[{"ccy":"USDT","availBal":"80.25","cashBal":"100.25","frozenBal":"20"}]}]`, "USDT", "80.25", "100.25"},
 		{Bitget, Spot, `[{"coin":"USDT","available":"80.25","frozen":"10","locked":"10"}]`, "USDT", "80.25", "100.25"},
-		{Bitget, Perpetual, `[{"marginCoin":"USDT","available":"80.25","accountEquity":"100.25","locked":"20"}]`, "USDT", "80.25", "100.25"},
+		{Bitget, Perpetual, `[{"marginCoin":"USDT","available":"80.25","accountEquity":"100.25","locked":"20","crossedMaxAvailable":"106.5","isolatedMaxAvailable":"72.25"}]`, "USDT", "80.25", "100.25"},
 	} {
 		t.Run(string(tc.ex)+"/"+string(tc.market), func(t *testing.T) {
 			var c *Client
@@ -107,6 +118,11 @@ func TestPrivateBalancesAndSignatures(t *testing.T) {
 			bs, e := c.Balances(context.Background())
 			if e != nil || len(bs) != 1 || bs[0].Asset != tc.asset || bs[0].Free != tc.free || bs[0].Total != tc.total {
 				t.Fatalf("balances=%+v err=%v", bs, e)
+			}
+			if tc.ex == Bitget && tc.market == Perpetual {
+				if bs[0].CrossOpen != "106.5" || bs[0].IsoOpen != "72.25" {
+					t.Fatalf("open margin = cross %q / isolated %q, want 106.5 / 72.25", bs[0].CrossOpen, bs[0].IsoOpen)
+				}
 			}
 		})
 	}
@@ -511,5 +527,110 @@ func TestDemoHostsAndMarginModeMismatch(t *testing.T) {
 	_, e := c.Place(context.Background(), OrderRequest{Symbol: "BTCUSDT", Type: "market", Side: "buy", Amount: "1", MarginMode: "isolated"})
 	if e == nil || writes != 0 {
 		t.Fatalf("mode mismatch write %v %d", e, writes)
+	}
+}
+
+// A dropped socket through a proxy must not blank a read-only query page.
+// Writes are never replayed, because the first attempt may have reached the
+// venue even though the response was lost.
+func TestReadOnlyRequestRetriesAndWritesDoNot(t *testing.T) {
+	calls := 0
+	c := wireClient(t, Binance, Perpetual, func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls < 3 {
+			return nil, errors.New("proxy connect: connection reset by peer")
+		}
+		return wireResponse(`[{"asset":"USDT","availableBalance":"10","balance":"10"}]`), nil
+	})
+	bs, err := c.Balances(context.Background())
+	if err != nil || len(bs) != 1 || calls != 3 {
+		t.Fatalf("retry read: balances=%+v err=%v calls=%d", bs, err, calls)
+	}
+
+	writes := 0
+	w := wireClient(t, Binance, Spot, func(*http.Request) (*http.Response, error) {
+		writes++
+		return nil, errors.New("proxy connect: connection reset by peer")
+	})
+	_, err = w.Place(context.Background(), OrderRequest{Symbol: "BTCUSDT", Type: "market", Side: "buy", Amount: "1", ClientID: "retry123"})
+	var unknown *UnknownOutcome
+	if !errors.As(err, &unknown) || writes != 1 {
+		t.Fatalf("write was replayed: err=%v calls=%d", err, writes)
+	}
+}
+
+func TestReadErrorNamesEndpointAndCause(t *testing.T) {
+	c := wireClient(t, Binance, Perpetual, func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("dial tcp: i/o timeout")
+	})
+	_, err := c.Balances(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "/fapi/v2/balance") || !strings.Contains(err.Error(), "i/o timeout") {
+		t.Fatalf("diagnostic error = %v", err)
+	}
+}
+
+// An empty position filter asks the venue for every position instead of
+// sending an empty symbol that some exchanges reject.
+func TestPositionsWithoutSymbolQueryAll(t *testing.T) {
+	for _, tc := range []struct {
+		ex     Exchange
+		market Market
+		path   string
+		data   string
+	}{
+		{Binance, Perpetual, "/fapi/v2/positionRisk", `[{"symbol":"BTCUSDT","positionAmt":"0.01","entryPrice":"1","markPrice":"1","unRealizedProfit":"0","marginType":"CROSSED","positionSide":"BOTH","leverage":"1"}]`},
+		{OKX, Perpetual, "/api/v5/account/positions", `[{"instId":"BTC-USDT-SWAP","pos":"1","avgPx":"1","markPx":"1","upl":"0","mgnMode":"crossed","posSide":"net","lever":"1"}]`},
+	} {
+		var c *Client
+		c = wireClient(t, tc.ex, tc.market, func(r *http.Request) (*http.Response, error) {
+			signed(t, c, r)
+			if r.URL.Path != tc.path {
+				t.Fatalf("unexpected path %s", r.URL.Path)
+			}
+			for _, k := range []string{"symbol", "instId"} {
+				if r.URL.Query().Has(k) {
+					t.Fatalf("empty filter still sent %s: %s", k, r.URL.RawQuery)
+				}
+			}
+			return wireResponse(envelope(tc.ex, tc.data)), nil
+		})
+		ps, err := c.Positions(context.Background(), "")
+		if err != nil || len(ps) != 1 {
+			t.Fatalf("%s all positions = %+v, err=%v", tc.ex, ps, err)
+		}
+	}
+	c := wireClient(t, Bitget, Perpetual, func(r *http.Request) (*http.Response, error) {
+		if r.URL.Query().Has("symbol") {
+			t.Fatalf("Bitget UTA empty filter still sent symbol: %s", r.URL.RawQuery)
+		}
+		return wireResponse(envelope(Bitget, `{"list":[{"symbol":"BTCUSDT","total":"1","posSide":"long","holdMode":"one_way_mode","marginMode":"crossed","avgPrice":"1","markPrice":"1","unrealisedPnl":"0"}]}`)), nil
+	})
+	c.cfg.AccountMode = "unified"
+	ps, err := c.Positions(context.Background(), "")
+	if err != nil || len(ps) != 1 {
+		t.Fatalf("Bitget UTA all positions = %+v, err=%v", ps, err)
+	}
+}
+
+// Spot and venues without a separate figure keep reporting the wallet amount;
+// the open-margin fields must only be set for contract accounts that actually
+// returned them.
+func TestBalanceOpenMarginOnlyForPerpetual(t *testing.T) {
+	for _, ex := range []Exchange{Binance, OKX, Bitget} {
+		var c *Client
+		c = wireClient(t, ex, Spot, func(r *http.Request) (*http.Response, error) {
+			signed(t, c, r)
+			if ex == Bitget {
+				return wireResponse(envelope(ex, `[{"coin":"USDT","available":"80","frozen":"1","locked":"1","crossedMaxAvailable":"999","isolatedMaxAvailable":"999"}]`)), nil
+			}
+			if ex == OKX {
+				return wireResponse(envelope(ex, `[{"details":[{"ccy":"USDT","availBal":"80","cashBal":"81","frozenBal":"1"}]}]`)), nil
+			}
+			return wireResponse(`{"balances":[{"asset":"USDT","free":"80","locked":"1"}]}`), nil
+		})
+		bs, e := c.Balances(context.Background())
+		if e != nil || len(bs) != 1 || bs[0].CrossOpen != "" || bs[0].IsoOpen != "" {
+			t.Fatalf("%s spot open margin = %q / %q, want empty (err %v)", ex, bs[0].CrossOpen, bs[0].IsoOpen, e)
+		}
 	}
 }

@@ -4,6 +4,7 @@ package trading
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -16,11 +17,18 @@ type Exchange string
 type Market string
 
 const (
-	Binance   Exchange = "binance"
-	OKX       Exchange = "okx"
-	Bitget    Exchange = "bitget"
-	Spot      Market   = "spot"
-	Perpetual Market   = "perpetual"
+	Binance       Exchange = "binance"
+	OKX           Exchange = "okx"
+	Bitget        Exchange = "bitget"
+	Bybit         Exchange = "bybit"
+	Gate          Exchange = "gate"
+	Hyperliquid   Exchange = "hyperliquid"
+	Coinbase      Exchange = "coinbase"
+	Kraken        Exchange = "kraken"
+	CoinbaseInt   Exchange = "coinbaseint"   // Coinbase International Exchange (Deribit gateway), perpetuals only
+	KrakenFutures Exchange = "krakenfutures" // Kraken Derivatives (Futures), contracts only
+	Spot          Market   = "spot"
+	Perpetual     Market   = "perpetual"
 )
 
 // Credentials are excluded from ordinary JSON snapshots. SaveConfigs is the disk boundary.
@@ -36,7 +44,12 @@ type Config struct {
 	Demo        bool
 }
 
-type Balance struct{ Asset, Free, Locked, Total string }
+type Balance struct {
+	Asset, Free, Locked, Total string
+	// Max balance usable to open positions in each margin mode. The strategy
+	// account cache uses these to size contract entries; empty on spot.
+	CrossOpen, IsoOpen string
+}
 type Order struct {
 	ID, ClientID, Symbol, Side, Type, Amount, Price, Filled, Status, TriggerPrice string
 	PositionSide                                                                  string
@@ -48,7 +61,7 @@ type Order struct {
 }
 type Position struct {
 	Symbol, Side, Amount, EntryPrice, MarkPrice, UnrealizedPnL, MarginMode, PositionSide string
-	Leverage                                                                             string
+	Leverage, LiquidationPrice                                                           string
 }
 type OrderRequest struct {
 	Symbol, Side, Type, Amount, Price, PositionSide, MarginMode, ClientID, QuantityUnit string
@@ -81,7 +94,7 @@ func (e *PartialError) Error() string {
 func (e *PartialError) Unwrap() error { return e.Cause }
 
 var decimalPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
-var symbolPattern = regexp.MustCompile(`^[A-Z0-9]+(-[A-Z0-9]+){0,2}$`)
+var symbolPattern = regexp.MustCompile(`^[A-Z0-9]+([-_][A-Z0-9]+){0,2}$`)
 var idPattern = regexp.MustCompile(`^[a-zA-Z0-9]{1,32}$`)
 
 func number(s string) bool {
@@ -107,6 +120,46 @@ func compare(a, b string) int {
 	}
 	return x.Cmp(y)
 }
+
+// multiplyDecimal returns a × b as a plain decimal. Used to convert a base
+// coin quantity into a quote amount for venues whose spot market buy takes
+// quote spend. The scale keeps both operands' fractional digits so the wire
+// value never rounds a small quantity away.
+func multiplyDecimal(a, b string) (string, bool) {
+	x, ok := new(big.Rat).SetString(a)
+	if !ok {
+		return "", false
+	}
+	y, ok := new(big.Rat).SetString(b)
+	if !ok {
+		return "", false
+	}
+	scale := 0
+	for _, s := range []string{a, b} {
+		if _, v, ok := strings.Cut(s, "."); ok && len(v) > scale {
+			scale = len(v)
+		}
+	}
+	return x.Mul(x, y).FloatString(scale), true
+}
+
+// divideDecimal returns a ÷ b as a plain decimal with the requested scale,
+// used to convert a spot quote spend into base coins before lot rounding.
+func divideDecimal(a, b string, scale int) (string, bool) {
+	x, ok := new(big.Rat).SetString(a)
+	if !ok {
+		return "", false
+	}
+	y, ok := new(big.Rat).SetString(b)
+	if !ok || y.Sign() == 0 {
+		return "", false
+	}
+	if scale < 0 {
+		scale = 0
+	}
+	return x.Quo(x, y).FloatString(scale), true
+}
+
 func abs(s string) string { return strings.TrimPrefix(s, "-") }
 func add(a, b string) string {
 	x, ok := new(big.Rat).SetString(a)
@@ -125,12 +178,66 @@ func add(a, b string) string {
 	}
 	return x.Add(x, y).FloatString(scale)
 }
+
+// subtractDecimal returns a - b as a plain decimal, or false if either input
+// is not a number. Used only for informational locked-balance derivation.
+func subtractDecimal(a, b string) (string, bool) {
+	x, ok := new(big.Rat).SetString(a)
+	if !ok {
+		return "", false
+	}
+	y, ok := new(big.Rat).SetString(b)
+	if !ok {
+		return "", false
+	}
+	scale := 0
+	for _, s := range []string{a, b} {
+		if _, v, ok := strings.Cut(s, "."); ok && len(v) > scale {
+			scale = len(v)
+		}
+	}
+	return x.Sub(x, y).FloatString(scale), true
+}
+
 func clientID() (string, error) {
 	b := make([]byte, 12)
 	if _, e := rand.Read(b); e != nil {
 		return "", e
 	}
 	return "ob" + hex.EncodeToString(b), nil
+}
+
+// SupportedMarkets is the single source of truth for which account markets an
+// exchange adapter implements. The UI uses it to hide unsupported choices,
+// and Config.Validate uses it to reject combinations that would otherwise
+// reach an adapter that cannot serve them.
+func SupportedMarkets(ex Exchange) []Market {
+	switch ex {
+	case Coinbase, Kraken:
+		return []Market{Spot}
+	case CoinbaseInt, KrakenFutures:
+		return []Market{Perpetual}
+	case Binance, OKX, Bitget, Bybit, Gate:
+		return []Market{Spot, Perpetual}
+	default:
+		return nil
+	}
+}
+
+// DefaultMarket returns the only supported market for an exchange, or the
+// requested market when it is supported. It is used when switching exchanges
+// so an existing selection never survives into an incompatible profile.
+func DefaultMarket(ex Exchange, market Market) Market {
+	markets := SupportedMarkets(ex)
+	for _, m := range markets {
+		if m == market {
+			return market
+		}
+	}
+	if len(markets) == 0 {
+		return market
+	}
+	return markets[0]
 }
 
 func (c Config) Validate() error {
@@ -141,19 +248,62 @@ func (c Config) Validate() error {
 	} else if c.AccountMode != "" {
 		return errors.New("Account mode is only applicable to Bitget")
 	}
-	if c.Exchange != Binance && c.Exchange != OKX && c.Exchange != Bitget {
+	markets := SupportedMarkets(c.Exchange)
+	if len(markets) == 0 {
 		return errors.New("Unsupported exchange")
 	}
-	if c.Market != Spot && c.Market != Perpetual {
+	validMarket := false
+	for _, m := range markets {
+		if c.Market == m {
+			validMarket = true
+			break
+		}
+	}
+	if !validMarket {
+		if c.Exchange == Hyperliquid {
+			return errors.New("Hyperliquid supports perpetual accounts only")
+		}
+		if c.Exchange == CoinbaseInt || c.Exchange == KrakenFutures {
+			return errors.New("This exchange supports perpetual accounts only")
+		}
+		if c.Exchange == Coinbase || c.Exchange == Kraken {
+			return errors.New("Coinbase and Kraken support spot accounts only")
+		}
 		return errors.New("Unsupported market")
 	}
 	if strings.TrimSpace(c.APIKey) == "" || strings.TrimSpace(c.Secret) == "" {
 		return errors.New("API key and secret are required")
 	}
-	if c.Exchange != Binance && strings.TrimSpace(c.Passphrase) == "" {
+	// Binance and OKX/Bitget need a passphrase in addition to key/secret.
+	// Bybit/Gate/Kraken/Coinbase/CoinbaseInt/KrakenFutures use key+secret only.
+	// Hyperliquid is a wallet-signing DEX: APIKey carries the wallet address
+	// and Secret the private key; none of these uses a passphrase.
+	if c.Exchange != Binance && c.Exchange != Bybit && c.Exchange != Gate && c.Exchange != Hyperliquid && c.Exchange != Coinbase && c.Exchange != Kraken && c.Exchange != CoinbaseInt && c.Exchange != KrakenFutures && strings.TrimSpace(c.Passphrase) == "" {
 		return errors.New("Passphrase is required")
 	}
+	if c.Exchange == Hyperliquid {
+		if !strings.HasPrefix(strings.TrimSpace(c.APIKey), "0x") || len(strings.TrimSpace(c.APIKey)) != 42 {
+			return errors.New("Hyperliquid wallet address must start with 0x and be 42 characters")
+		}
+		key := strings.TrimPrefix(strings.TrimSpace(c.Secret), "0x")
+		if len(key) != 64 {
+			return errors.New("Hyperliquid private key must be 32-byte hex")
+		}
+		if _, e := hex.DecodeString(key); e != nil {
+			return errors.New("Hyperliquid private key must be 32-byte hex")
+		}
+	}
+	if c.Exchange == KrakenFutures {
+		// Kraken Derivatives secret is a base64-encoded key; require valid base64.
+		key := strings.TrimSpace(c.Secret)
+		if _, e := base64.StdEncoding.DecodeString(key); e != nil {
+			return errors.New("Kraken Futures secret must be base64 encoded")
+		}
+	}
 	for _, s := range []string{c.APIKey, c.Secret, c.Passphrase} {
+		if (c.Exchange == Coinbase || c.Exchange == CoinbaseInt) && strings.Contains(s, "-----BEGIN") {
+			continue // Coinbase stores a multi-line PEM private key
+		}
 		if strings.ContainsAny(s, "\r\n") {
 			return errors.New("Invalid credential characters")
 		}
@@ -165,15 +315,18 @@ func (c *Client) validateSymbol(symbol string) error {
 	if len(symbol) > 50 || !symbolPattern.MatchString(symbol) {
 		return errors.New("Enter an exchange-native symbol")
 	}
-	if c.cfg.Exchange == OKX {
+	switch c.cfg.Exchange {
+	case OKX:
 		if c.cfg.Market == Perpetual && !strings.HasSuffix(symbol, "-USDT-SWAP") {
 			return errors.New("Only USDT perpetual symbols are supported")
 		}
 		if c.cfg.Market == Spot && strings.Count(symbol, "-") != 1 {
 			return errors.New("Use an OKX spot symbol such as BTC-USDT")
 		}
-	} else if strings.Contains(symbol, "-") || (c.cfg.Market == Perpetual && !strings.HasSuffix(symbol, "USDT")) {
-		return errors.New("Use a native symbol such as BTCUSDT; perpetuals must settle in USDT")
+	default:
+		if strings.Contains(symbol, "-") || (c.cfg.Market == Perpetual && !strings.HasSuffix(symbol, "USDT")) {
+			return errors.New("Use a native symbol such as BTCUSDT; perpetuals must settle in USDT")
+		}
 	}
 	return nil
 }
@@ -203,8 +356,9 @@ func (c *Client) validateOrder(r OrderRequest) error {
 	if r.QuantityUnit != "" && r.QuantityUnit != "base" && r.QuantityUnit != "quote" {
 		return errors.New("Quantity unit must be base or quote")
 	}
-	if r.QuantityUnit == "quote" && (c.cfg.Market != Spot || r.Type != "market" || r.Side != "buy") {
-		return errors.New("Quote quantity is only supported for spot market buys")
+	quoteSpotBuy := c.cfg.Market == Spot && r.Side == "buy" && (r.Type == "market" || c.cfg.Exchange == Hyperliquid)
+	if r.QuantityUnit == "quote" && c.cfg.Exchange != CoinbaseInt && !quoteSpotBuy {
+		return errors.New("Quote quantity is only supported for spot buys")
 	}
 	if c.cfg.Exchange == Bitget && c.cfg.Market == Spot && r.Type == "market" && r.Side == "buy" && r.QuantityUnit != "quote" {
 		return errors.New("Bitget spot market buys require an explicit quote amount")
@@ -240,6 +394,8 @@ func (c *Client) Place(ctx context.Context, r OrderRequest) (Order, error) {
 		return c.binancePlace(ctx, r)
 	case OKX:
 		return c.okxPlace(ctx, r)
+	case Bybit:
+		return c.bybitPlace(ctx, r)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaPlace(ctx, r)
@@ -339,6 +495,8 @@ func (c *Client) ProtectWithClientIDs(ctx context.Context, p Position, stopLoss,
 			o, e = c.binanceProtect(ctx, p, v.price, v.kind, id)
 		case OKX:
 			o, e = c.okxProtect(ctx, p, v.price, v.kind, id)
+		case Bybit:
+			o, e = c.bybitProtect(ctx, p, v.price, v.kind, id)
 		default:
 			if c.cfg.AccountMode == "unified" {
 				o, e = c.utaProtect(ctx, p, v.price, v.kind, id)

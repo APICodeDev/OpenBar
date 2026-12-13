@@ -54,6 +54,47 @@ func TestCryptoOrderSpecsCoverCommonCoins(t *testing.T) {
 	}
 }
 
+func TestPanelQuantityConversions(t *testing.T) {
+	for _, c := range []struct {
+		ex                 Exchange
+		symbol, wire, base string
+	}{
+		{Gate, "BTC_USDT", "1500", "0.15"},
+		{OKX, "BTC-USDT-SWAP", "15", "0.15"},
+	} {
+		if got := BaseAmount(c.ex, Perpetual, c.symbol, c.wire); got != c.base {
+			t.Errorf("%s %s display %s = %q, want %q", c.ex, c.symbol, c.wire, got, c.base)
+		}
+	}
+	if got := BaseAmount(Gate, Spot, "BTC_USDT", "0.15"); got != "0.15" {
+		t.Fatalf("Gate spot amount changed: %q", got)
+	}
+	for _, c := range []struct {
+		ex                 Exchange
+		symbol, base, wire string
+	}{
+		{Gate, "BTC_USDT", "0.15", "1500"},
+		{OKX, "BTC-USDT-SWAP", "0.15", "15"},
+		{Binance, "BTCUSDT", "0.01", "0.01"},
+	} {
+		got, err := WireAmount(c.ex, Perpetual, c.symbol, c.base)
+		if c.ex == Binance {
+			got, err = WireAmount(c.ex, Spot, c.symbol, c.base)
+		}
+		if err != nil || got != c.wire {
+			t.Errorf("%s %s wire %s = %q, %v; want %q", c.ex, c.symbol, c.base, got, err, c.wire)
+		}
+	}
+	base, err := QuoteToBaseAmount(Gate, Perpetual, "BTC_USDT", "9000", "60000")
+	if err != nil || base != "0.1500" {
+		t.Fatalf("quote conversion = %q, %v; want 0.1500", base, err)
+	}
+	wire, err := WireAmount(Gate, Perpetual, "BTC_USDT", base)
+	if err != nil || wire != "1500" {
+		t.Fatalf("converted quote wire = %q, %v; want 1500", wire, err)
+	}
+}
+
 func TestCryptoPercentAmountForCommonCoins(t *testing.T) {
 	// 1000 USDT free, 50% at 1x: each result must land on the exchange step.
 	for _, c := range []struct {

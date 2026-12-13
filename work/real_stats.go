@@ -79,8 +79,22 @@ func computeRealStats(ex trading.Exchange, orders []trading.Order, balance, unre
 		return a < b
 	})
 
-	var longs, shorts, nets []realLot
-	netPos := 0.0
+	// Lots must be paired per symbol. The order panel queries all symbols when
+	// its symbol box is empty, so a global pool would match an ETH buy against
+	// a BTC sell and report nonsense PnL. Each symbol carries its own FIFO lots.
+	type symbolLots struct {
+		longs, shorts, nets []realLot
+		netPos              float64
+	}
+	books := map[string]*symbolLots{}
+	bookFor := func(sym string) *symbolLots {
+		b := books[sym]
+		if b == nil {
+			b = &symbolLots{}
+			books[sym] = b
+		}
+		return b
+	}
 	closeLots := func(lots *[]realLot, o trading.Order, qty, price float64, long bool) {
 		remaining := qty
 		for remaining > 1e-12 && len(*lots) > 0 {
@@ -126,6 +140,7 @@ func computeRealStats(ex trading.Exchange, orders []trading.Order, balance, unre
 		if qty <= 0 || price <= 0 {
 			continue
 		}
+		b := bookFor(o.Symbol)
 		ps := strings.ToLower(o.PositionSide)
 		switch {
 		case o.ReduceOnly:
@@ -138,43 +153,43 @@ func computeRealStats(ex trading.Exchange, orders []trading.Order, balance, unre
 				long = false
 			}
 			if long {
-				closeLots(&longs, o, qty, price, true)
+				closeLots(&b.longs, o, qty, price, true)
 			} else {
-				closeLots(&shorts, o, qty, price, false)
+				closeLots(&b.shorts, o, qty, price, false)
 			}
 		case ps == "long" || ps == "short":
 			long := ps == "long"
 			if long == (o.Side == "buy") { // opening: long+buy or short+sell
 				if long {
-					longs = append(longs, realLot{price: price, qty: qty})
+					b.longs = append(b.longs, realLot{price: price, qty: qty})
 				} else {
-					shorts = append(shorts, realLot{price: price, qty: qty})
+					b.shorts = append(b.shorts, realLot{price: price, qty: qty})
 				}
 			} else if long {
-				closeLots(&longs, o, qty, price, true)
+				closeLots(&b.longs, o, qty, price, true)
 			} else {
-				closeLots(&shorts, o, qty, price, false)
+				closeLots(&b.shorts, o, qty, price, false)
 			}
 		default:
 			// One-way / net account: a buy first covers any short, then opens long.
 			if o.Side == "buy" {
-				cover := math.Min(qty, math.Max(0, -netPos))
+				cover := math.Min(qty, math.Max(0, -b.netPos))
 				if cover > 0 {
-					closeLots(&nets, o, cover, price, false)
+					closeLots(&b.nets, o, cover, price, false)
 				}
 				if rest := qty - cover; rest > 0 {
-					nets = append(nets, realLot{price: price, qty: rest})
+					b.nets = append(b.nets, realLot{price: price, qty: rest})
 				}
-				netPos += qty
+				b.netPos += qty
 			} else if o.Side == "sell" {
-				cover := math.Min(qty, math.Max(0, netPos))
+				cover := math.Min(qty, math.Max(0, b.netPos))
 				if cover > 0 {
-					closeLots(&nets, o, cover, price, true)
+					closeLots(&b.nets, o, cover, price, true)
 				}
 				if rest := qty - cover; rest > 0 {
-					nets = append(nets, realLot{price: price, qty: rest})
+					b.nets = append(b.nets, realLot{price: price, qty: rest})
 				}
-				netPos -= qty
+				b.netPos -= qty
 			}
 		}
 	}

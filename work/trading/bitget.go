@@ -32,6 +32,13 @@ func (c *Client) bitgetBalances(ctx context.Context) ([]Balance, error) {
 			b.Asset = str(r, "marginCoin")
 			b.Total = str(r, "accountEquity")
 			b.Locked = str(r, "locked")
+			// Bitget separates the wallet's available amount ("available")
+			// from the balance actually usable to open positions:
+			// crossedMaxAvailable (cross) / isolatedMaxAvailable (isolated).
+			// Keep both so sizing can pick the one matching the run's margin
+			// mode instead of trading on the wallet-style "available".
+			b.CrossOpen = str(r, "crossedMaxAvailable")
+			b.IsoOpen = str(r, "isolatedMaxAvailable")
 		}
 		if b.Asset == "" || !number(b.Free) || !number(b.Total) {
 			return nil, errors.New("Invalid exchange balance row")
@@ -87,7 +94,10 @@ func bitgetOrder(r map[string]any, algo bool) Order {
 }
 func (c *Client) bitgetOrders(ctx context.Context, symbol string, history bool) ([]Order, error) {
 	base := "/api/v2/spot/trade/"
-	q := values("symbol", symbol, "limit", "100")
+	q := values("limit", "100")
+	if symbol != "" {
+		q.Set("symbol", symbol)
+	}
 	name := "unfilled-orders"
 	if c.cfg.Market == Perpetual {
 		base = "/api/v2/mix/order/"
@@ -196,7 +206,7 @@ func (c *Client) bitgetPositions(ctx context.Context, symbol string) ([]Position
 		if mode == "crossed" {
 			mode = "cross"
 		}
-		out = append(out, Position{Symbol: sym, Side: side, Amount: abs(a), EntryPrice: str(r, "openPriceAvg"), MarkPrice: str(r, "markPrice"), UnrealizedPnL: str(r, "unrealizedPL"), MarginMode: mode, PositionSide: ps, Leverage: firstText(r, "leverage")})
+		out = append(out, Position{Symbol: sym, Side: side, Amount: abs(a), EntryPrice: str(r, "openPriceAvg"), MarkPrice: str(r, "markPrice"), UnrealizedPnL: str(r, "unrealizedPL"), MarginMode: mode, PositionSide: ps, Leverage: firstText(r, "leverage"), LiquidationPrice: firstText(r, "liquidationPrice", "liqPrice")})
 	}
 	return out, nil
 }

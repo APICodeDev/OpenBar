@@ -111,7 +111,11 @@ func (c *Client) utaOrders(ctx context.Context, symbol string, history bool) ([]
 	if history {
 		path = "/api/v3/trade/history-orders"
 	}
-	out, err := c.utaOrderPages(ctx, path, values("category", c.utaCategory(), "symbol", symbol, "limit", "100"), history)
+	q := values("category", c.utaCategory(), "limit", "100")
+	if symbol != "" {
+		q.Set("symbol", symbol)
+	}
+	out, err := c.utaOrderPages(ctx, path, q, history)
 	if err != nil {
 		return out, err
 	}
@@ -136,7 +140,7 @@ func (c *Client) utaOrders(ctx context.Context, symbol string, history bool) ([]
 				if err != nil {
 					return out, err
 				}
-				if o.Symbol == symbol {
+				if symbol == "" || o.Symbol == symbol {
 					out = append(out, o)
 				}
 			}
@@ -154,7 +158,7 @@ func (c *Client) utaOrders(ctx context.Context, symbol string, history bool) ([]
 				if err != nil {
 					return out, err
 				}
-				if o.Symbol == symbol {
+				if symbol == "" || o.Symbol == symbol {
 					out = append(out, o)
 				}
 			}
@@ -164,7 +168,11 @@ func (c *Client) utaOrders(ctx context.Context, symbol string, history bool) ([]
 }
 
 func (c *Client) utaPositions(ctx context.Context, symbol string) ([]Position, error) {
-	v, err := c.request(ctx, "GET", "/api/v3/position/current-position", values("category", "USDT-FUTURES", "symbol", symbol), nil, "")
+	q := values("category", "USDT-FUTURES")
+	if symbol != "" {
+		q.Set("symbol", symbol)
+	}
+	v, err := c.request(ctx, "GET", "/api/v3/position/current-position", q, nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +215,7 @@ func (c *Client) utaPositions(ctx context.Context, symbol string) ([]Position, e
 		default:
 			return nil, errors.New("Unsupported Bitget unified margin mode")
 		}
-		out = append(out, Position{Symbol: sym, Side: side, Amount: amount, EntryPrice: str(r, "avgPrice"), MarkPrice: str(r, "markPrice"), UnrealizedPnL: str(r, "unrealisedPnl"), MarginMode: mode, PositionSide: ps})
+		out = append(out, Position{Symbol: sym, Side: side, Amount: amount, EntryPrice: str(r, "avgPrice"), MarkPrice: str(r, "markPrice"), UnrealizedPnL: str(r, "unrealisedPnl"), MarginMode: mode, PositionSide: ps, LiquidationPrice: firstText(r, "liqPrice", "liquidationPrice")})
 	}
 	return out, nil
 }
