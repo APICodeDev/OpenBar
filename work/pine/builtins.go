@@ -770,14 +770,11 @@ func init() {
 			if v.k == kStr {
 				return v, nil
 			}
-			if f, _ := konstStr(a[1], ""); f == "mintick" { // as the chart's prices: rounded to the tick, with its decimals
-				return cx{k: kStr, s: func(m *Machine) string {
-					t := m.tick()
-					d := max(0, int(math.Ceil(-math.Log10(t)-1e-9)))
-					return strconv.FormatFloat(math.Round(v.f(m)/t)*t, 'f', d, 64)
-				}}, nil
+			if !given(a[1]) || a[1].k != kStr {
+				return cx{k: kStr, s: func(m *Machine) string { return numText(v.f(m)) }}, nil
 			}
-			return cx{k: kStr, s: func(m *Machine) string { return numText(v.f(m)) }}, nil
+			format := a[1].s
+			return cx{k: kStr, s: func(m *Machine) string { return formatNumber(v.f(m), format(m), m.tick()) }}, nil
 		}},
 		"str.format": {params: []string{"formatString", "arg…"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if !given(a[0]) || a[0].k != kStr {
