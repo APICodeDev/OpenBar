@@ -342,6 +342,9 @@ func (m *Machine) sameCalendar(env Env) (same bool) {
 	return true
 }
 
+// Runs counts m's runs: its drawings stay as they are between two.
+func (m *Machine) Runs() uint64 { return m.generation }
+
 // Run works the script out on bars with the inputs given, from bar from on:
 // the bars before it must be those m ran on last. A nil machine, or one of
 // another script, starts again from the first bar.

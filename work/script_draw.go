@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
-	"candle/market"
 	"candle/pine"
 )
 
@@ -19,12 +18,8 @@ import (
 // environment and tail even for scripts without inputs. A snapshot is shared
 // by pane scaling, forced overlays and the drawing pass.
 type pineDrawStamp struct {
-	vm                   weak.Pointer[pine.Machine]
-	params               *float64
-	env, barsTag, source string
-	gen, n               int
-	first                int64
-	last, prev           market.Bar
+	vm   weak.Pointer[pine.Machine]
+	runs uint64
 }
 
 type pineDrawObjects struct {
@@ -40,11 +35,7 @@ type pineDrawObjects struct {
 var pineDrawCache = make(map[weak.Pointer[series]]*pineDrawObjects)
 
 func (s *series) drawingObjects() *pineDrawObjects {
-	var params *float64
-	if len(s.params) > 0 {
-		params = &s.params[0]
-	}
-	key := pineDrawStamp{weak.Make(s.vm), params, s.env, s.barsTag, s.src, s.gen, s.n, s.first, s.last, s.prev}
+	key := pineDrawStamp{weak.Make(s.vm), s.vm.Runs()}
 	id := weak.Make(s)
 	if objects := pineDrawCache[id]; objects != nil && objects.stamp == key {
 		return objects
