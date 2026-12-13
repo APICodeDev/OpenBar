@@ -338,6 +338,10 @@ func (c *Client) validateSymbol(symbol string) error {
 			return nil
 		}
 		return errors.New("Use a Coinbase International instrument such as BTC-PERPETUAL")
+	case Kraken:
+		if strings.ContainsAny(symbol, "-_") || len(symbol) < 6 {
+			return errors.New("Use a Kraken pair such as XBTUSD")
+		}
 	case Gate:
 		// Gate native symbols use BTC_USDT; internal normalized symbols use BTCUSDT.
 		native := strings.Replace(symbol, "_", "", 1)
@@ -421,6 +425,8 @@ func (c *Client) Place(ctx context.Context, r OrderRequest) (Order, error) {
 		return c.gatePlace(ctx, r)
 	case Coinbase:
 		return c.coinbasePlace(ctx, r)
+	case Kraken:
+		return c.krakenPlace(ctx, r)
 	case CoinbaseInt:
 		return c.coinbaseIntPlace(ctx, r)
 	default:
@@ -528,6 +534,8 @@ func (c *Client) ProtectWithClientIDs(ctx context.Context, p Position, stopLoss,
 			o, e = c.gateProtect(ctx, p, v.price, v.kind, id)
 		case Coinbase:
 			o, e = c.coinbaseProtect(ctx, p, v.price, v.kind, id)
+		case Kraken:
+			o, e = c.krakenProtect(ctx, p, v.price, v.kind, id)
 		case CoinbaseInt:
 			o, e = c.coinbaseIntProtect(ctx, p, v.price, v.kind, id)
 		default:

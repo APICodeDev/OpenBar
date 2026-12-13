@@ -142,6 +142,8 @@ func NewClient(cfg Config, h *http.Client) (*Client, error) {
 		}
 	case Coinbase:
 		host = "https://api.coinbase.com"
+	case Kraken:
+		host = "https://api.kraken.com"
 	case CoinbaseInt:
 		// Coinbase International Exchange uses a Deribit gateway at drb.coinbase.com.
 		host = "https://drb.coinbase.com/api/v2"
@@ -597,6 +599,8 @@ func (c *Client) Balances(ctx context.Context) ([]Balance, error) {
 		return c.gateBalances(ctx)
 	case Coinbase:
 		return c.coinbaseBalances(ctx)
+	case Kraken:
+		return c.krakenBalances(ctx)
 	case CoinbaseInt:
 		return c.coinbaseIntBalances(ctx)
 	default:
@@ -624,6 +628,8 @@ func (c *Client) Orders(ctx context.Context, symbol string, history bool) ([]Ord
 		return c.gateOrders(ctx, symbol, history)
 	case Coinbase:
 		return c.coinbaseOrders(ctx, symbol, history)
+	case Kraken:
+		return c.krakenOrders(ctx, symbol, history)
 	case CoinbaseInt:
 		return c.coinbaseIntOrders(ctx, symbol, history)
 	default:
@@ -653,6 +659,8 @@ func (c *Client) Positions(ctx context.Context, symbol string) ([]Position, erro
 		return c.gatePositions(ctx, symbol)
 	case Coinbase:
 		return c.coinbasePositions(ctx, symbol)
+	case Kraken:
+		return c.krakenPositions(ctx, symbol)
 	case CoinbaseInt:
 		return c.coinbaseIntPositions(ctx, symbol)
 	default:
@@ -683,6 +691,8 @@ func (c *Client) Cancel(ctx context.Context, o Order) error {
 		return c.gateCancel(ctx, o)
 	case Coinbase:
 		return c.coinbaseCancel(ctx, o)
+	case Kraken:
+		return c.krakenCancel(ctx, o)
 	case CoinbaseInt:
 		return c.coinbaseIntCancel(ctx, o)
 	default:
