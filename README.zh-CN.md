@@ -288,6 +288,13 @@ EMA、RSI、MACD 均为递推计算，开头几十根受起点影响，往左多
 </details>
 
 <details>
+<summary><b>切换品种时报「请求太频繁 / Too many visits」，IP 会被交易所封吗？</b></summary>
+
+切一次品种，OpenBar 只发 2–3 个 REST 请求（品种信息、K 线，永续多一个资金费率）加一条 WebSocket，远低于交易所的上限（币安每个 IP 每分钟 6000 权重，Bybit 每个 IP 每 5 秒 600 次）。交易所一旦回「太频繁」（HTTP 429/418，Bybit 的 10006、10018 或 403 access too frequent），OpenBar 会按它要求的时间停止向这个交易所发请求，至少 1 分钟，Bybit 的 403 是 10 分钟，期间图上直接提示，不会越问越多把 IP 问封。Bybit 的 Too many visits 也可能来自它整体繁忙，并不是这台电脑问多了，等一会儿就好。
+
+</details>
+
+<details>
 <summary><b>期货为什么晚 10 分钟？ETH 和 RTH 有什么区别？</b></summary>
 
 CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingView 免费版）均延迟 10 分钟，OpenBar 采用 Yahoo 返回的交易所真实成交价（精确落到最小跳动，如 NQ 0.25）。看期货时顶栏可切 **ETH**（电子盘全时段，纽约 18:00–次日 17:00）和 **RTH**（常规时段，纽约 9:30–16:15，只影响日内周期）。

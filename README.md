@@ -278,6 +278,13 @@ Verify your browser can reach `https://data-api.binance.vision/api/v3/ping`. If 
 </details>
 
 <details>
+<summary><b>"Too many requests" or "Too many visits" when switching symbols: will the exchange ban my IP?</b></summary>
+
+Switching a symbol sends 2–3 REST requests (symbol info, candles, and funding for a perpetual) and one WebSocket, far under the exchanges' limits (Binance 6000 weight a minute per IP, Bybit 600 requests per 5 seconds per IP). Once an exchange says too many (HTTP 429/418, Bybit's 10006, 10018 or 403 access too frequent), OpenBar stops asking that exchange for as long as it asks, a minute at least and ten after Bybit's 403, and says so on the chart, so retries never turn a throttle into a ban. Bybit's Too many visits can also come from Bybit being busy as a whole rather than from this computer; it clears by itself.
+
+</details>
+
+<details>
 <summary><b>Why are indicator values slightly different on the earliest bars?</b></summary>
 
 Recursive indicators (EMA, RSI, MACD) depend on warmup depth and converge as more history loads to the left. KDJ follows the TradingView community seed (K/D start at 0 rather than 50).

@@ -243,6 +243,7 @@ var en = map[string]string{
 	"在上面搜索币、期货或美股，点一下就会加进来":                        "Search above for coins, futures or US stocks; a click adds one here",
 	"点一下收起，拖动标题可以调换分区的顺序":                          "Click to fold; drag the title to reorder the sections",
 	"点一下展开，拖动标题可以调换分区的顺序":                          "Click to unfold; drag the title to reorder the sections",
+	"交易所说这台电脑请求太频繁，OpenBar 先停一会儿再问，免得 IP 被封":       "The exchange says this computer asks too often; OpenBar is pausing before it asks again, so the address is not banned",
 	"东方财富暂时拒绝了这台电脑的请求（问得太频繁会被封一阵），OpenBar 先歇几分钟再问": "Eastmoney is refusing this computer for now (it blocks those who ask too often); OpenBar will wait a few minutes before asking again",
 
 	// The markets.

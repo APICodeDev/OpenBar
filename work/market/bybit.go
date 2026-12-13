@@ -17,7 +17,8 @@ import (
 // apart. From mainland China it takes a proxy (the system's).
 const (
 	bybitPrefix = "BYBIT:"
-	bybitREST   = "https://api.bybit.com"
+	bybitHost   = "api.bybit.com"
+	bybitREST   = "https://" + bybitHost
 	bybitWS     = "wss://stream.bybit.com/v5/public/"
 )
 
@@ -45,10 +46,14 @@ func (b Bybit) call(ctx context.Context, path string, q url.Values, result any) 
 	if err != nil {
 		return err
 	}
-	return parseBybit(body, result)
+	err = parseBybit(body, result)
+	noteThrottle(b.HTTP, bybitHost, err)
+	return err
 }
 
 // Bybit answers 200 with its own code: {"retCode": 0, "result": ...}.
+// 10006 and 10018 are its throttles, by account and by address: a 429 as
+// they count.
 func parseBybit(body []byte, result any) error {
 	var r struct {
 		Code   int             `json:"retCode"`
@@ -57,6 +62,9 @@ func parseBybit(body []byte, result any) error {
 	}
 	if err := json.Unmarshal(body, &r); err != nil {
 		return err
+	}
+	if r.Code == 10006 || r.Code == 10018 {
+		return &StatusError{Code: http.StatusTooManyRequests, Text: fmt.Sprintf("%d %s", r.Code, r.Msg)}
 	}
 	if r.Code != 0 {
 		return fmt.Errorf("%d %s", r.Code, r.Msg)

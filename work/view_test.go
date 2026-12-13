@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image/png"
 	"math"
 	"math/rand/v2"
@@ -752,5 +753,17 @@ func TestChartPointerRetainedBudget(t *testing.T) {
 	}
 	if u, w, e := tt.Untracked(), tt.OwnedWrites(), tt.StaticEffects(); len(u)+len(w)+len(e) > 0 {
 		t.Errorf("untracked %v; owned writes %v; static effects %v", u, w, e)
+	}
+}
+
+// An exchange's throttle reads out on the chart as OpenBar resting, in the
+// language shown, however the feed wrapped it (#82).
+func TestThrottleReadsOut(t *testing.T) {
+	err := fmt.Errorf("bybit klines: %w", &market.StatusError{Code: 429, Text: "10006 Too many visits!"})
+	if got, want := errText(err), lang.T(market.ErrThrottled.Error()); got != want {
+		t.Fatalf("errText = %q, want %q", got, want)
+	}
+	if got := errText(&market.StatusError{Code: 404, Text: "404 Not Found"}); got != "404 Not Found" {
+		t.Fatalf("a 404 reads %q", got)
 	}
 }
