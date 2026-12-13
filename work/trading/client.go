@@ -142,6 +142,9 @@ func NewClient(cfg Config, h *http.Client) (*Client, error) {
 		}
 	case Coinbase:
 		host = "https://api.coinbase.com"
+	case CoinbaseInt:
+		// Coinbase International Exchange uses a Deribit gateway at drb.coinbase.com.
+		host = "https://drb.coinbase.com/api/v2"
 	}
 	return &Client{cfg: cfg, http: &copyHTTP, host: host, now: time.Now}, nil
 }
@@ -594,6 +597,8 @@ func (c *Client) Balances(ctx context.Context) ([]Balance, error) {
 		return c.gateBalances(ctx)
 	case Coinbase:
 		return c.coinbaseBalances(ctx)
+	case CoinbaseInt:
+		return c.coinbaseIntBalances(ctx)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaBalances(ctx)
@@ -619,6 +624,8 @@ func (c *Client) Orders(ctx context.Context, symbol string, history bool) ([]Ord
 		return c.gateOrders(ctx, symbol, history)
 	case Coinbase:
 		return c.coinbaseOrders(ctx, symbol, history)
+	case CoinbaseInt:
+		return c.coinbaseIntOrders(ctx, symbol, history)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaOrders(ctx, symbol, history)
@@ -646,6 +653,8 @@ func (c *Client) Positions(ctx context.Context, symbol string) ([]Position, erro
 		return c.gatePositions(ctx, symbol)
 	case Coinbase:
 		return c.coinbasePositions(ctx, symbol)
+	case CoinbaseInt:
+		return c.coinbaseIntPositions(ctx, symbol)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaPositions(ctx, symbol)
@@ -674,6 +683,8 @@ func (c *Client) Cancel(ctx context.Context, o Order) error {
 		return c.gateCancel(ctx, o)
 	case Coinbase:
 		return c.coinbaseCancel(ctx, o)
+	case CoinbaseInt:
+		return c.coinbaseIntCancel(ctx, o)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaCancel(ctx, o)

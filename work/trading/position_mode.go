@@ -29,6 +29,8 @@ func (c *Client) PositionMode(ctx context.Context) (string, error) {
 		return c.gatePositionMode(ctx)
 	case Coinbase, Kraken:
 		return "net", nil
+	case CoinbaseInt:
+		return c.coinbaseIntPositionMode(ctx)
 	case OKX:
 		v, e := c.request(ctx, "GET", "/api/v5/account/config", nil, nil, "")
 		if e != nil {
