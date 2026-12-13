@@ -217,6 +217,8 @@ func SupportedMarkets(ex Exchange) []Market {
 		return []Market{Spot}
 	case CoinbaseInt, KrakenFutures:
 		return []Market{Perpetual}
+	case Hyperliquid:
+		return []Market{Spot, Perpetual}
 	case Binance, OKX, Bitget, Bybit, Gate:
 		return []Market{Spot, Perpetual}
 	default:
@@ -354,6 +356,14 @@ func (c *Client) validateSymbol(symbol string) error {
 		if !strings.HasSuffix(native, "USDT") || strings.Count(native, "USDT") != 1 {
 			return errors.New("Use a Gate symbol such as BTC_USDT; perpetuals must settle in USDT")
 		}
+	case Hyperliquid:
+		if c.cfg.Market == Spot {
+			if !strings.HasSuffix(symbol, "USDC") || len(symbol) <= len("USDC") {
+				return errors.New("Use a Hyperliquid spot symbol such as PURRUSDC")
+			}
+		} else if !strings.HasSuffix(symbol, "USDT") || len(symbol) <= len("USDT") {
+			return errors.New("Use a Hyperliquid perpetual symbol such as BTCUSDT")
+		}
 	default:
 		if strings.Contains(symbol, "-") || (c.cfg.Market == Perpetual && !strings.HasSuffix(symbol, "USDT")) {
 			return errors.New("Use a native symbol such as BTCUSDT; perpetuals must settle in USDT")
@@ -429,6 +439,8 @@ func (c *Client) Place(ctx context.Context, r OrderRequest) (Order, error) {
 		return c.bybitPlace(ctx, r)
 	case Gate:
 		return c.gatePlace(ctx, r)
+	case Hyperliquid:
+		return c.hlPlace(ctx, r)
 	case Coinbase:
 		return c.coinbasePlace(ctx, r)
 	case Kraken:
@@ -540,6 +552,8 @@ func (c *Client) ProtectWithClientIDs(ctx context.Context, p Position, stopLoss,
 			o, e = c.bybitProtect(ctx, p, v.price, v.kind, id)
 		case Gate:
 			o, e = c.gateProtect(ctx, p, v.price, v.kind, id)
+		case Hyperliquid:
+			o, e = c.hlProtect(ctx, p, v.price, v.kind, id)
 		case Coinbase:
 			o, e = c.coinbaseProtect(ctx, p, v.price, v.kind, id)
 		case Kraken:

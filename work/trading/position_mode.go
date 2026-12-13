@@ -27,6 +27,8 @@ func (c *Client) PositionMode(ctx context.Context) (string, error) {
 		return c.bybitPositionMode(ctx)
 	case Gate:
 		return c.gatePositionMode(ctx)
+	case Hyperliquid:
+		return "net", nil // Hyperliquid uses one-way positions only
 	case Coinbase, Kraken:
 		return "net", nil
 	case CoinbaseInt:

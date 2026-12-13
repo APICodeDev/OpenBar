@@ -102,3 +102,33 @@ func krakenFuturesSignatureVector(secretB64, endpoint, postData string) string {
 	secret, _ := base64.StdEncoding.DecodeString(secretB64)
 	return krakenFuturesVectorMAC(secret, postData+"/api/"+endpoint)
 }
+
+type bodyAwareRoundTripper struct {
+	routes map[string]func(*http.Request) (int, string)
+}
+
+func (r bodyAwareRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	// Read and restore the body so handlers can inspect it too.
+	var body []byte
+	if req.Body != nil {
+		body, _ = io.ReadAll(req.Body)
+		req.Body = ioNopCloser(strings.NewReader(string(body)))
+	}
+	key := req.Method + " " + req.URL.Path
+	var info struct {
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(body, &info)
+	if info.Type != "" {
+		key += " type=" + info.Type
+	}
+	fn, ok := r.routes[key]
+	if !ok {
+		fn = r.routes[req.Method+" "+req.URL.Path]
+	}
+	if fn == nil {
+		return nil, errRouteNotFound(key)
+	}
+	code, resp := fn(req)
+	return &http.Response{StatusCode: code, Body: ioNopCloser(strings.NewReader(resp)), Header: http.Header{}, Request: req}, nil
+}
