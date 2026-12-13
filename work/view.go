@@ -125,7 +125,8 @@ func (a *application) render() {
 	styleSignal := modelValue(a, func() style { return a.set.Chart })
 	a.foldSignal = ui.NewSignal(a.bar.fold)
 	a.legendLayout = ui.NewSignal(0)
-	ui.Watch(func() float32 { return c.Size().Get().Width }, func(w, _ float32) { a.winW = w })
+	watchCol := modelValue(a, a.watchWidth) // the watchlist's column, and its fold button on its edge
+	ui.Watch(func() float32 { return c.Size().Get().Width }, func(w, _ float32) { a.winW = w; watchCol.Set(a.watchWidth()) })
 	ui.Watch(func() float32 { return float32(styleSignal.Get().Zoom) }, func(_, _ float32) { c.SetZoom(float32(a.uiZoom())) })
 	makePalette := func(dark bool) palette {
 		st := styleSignal.Get()
@@ -214,9 +215,9 @@ func (a *application) render() {
 			ui.Show(func() bool { return panelState.Get().gex }, func() { region(a.gexPanel) })
 			ui.Show(func() bool { return panelState.Get().watch == "" }, func() {
 				ui.DynamicOn(func() bool { return panelState.Get().fold }, func(fold bool) {
-					region(a.watchlist)
+					region(func(t *ui.Theme, k palette) { a.watchlist(t, k, watchCol) })
 					if !fold {
-						region(a.watchEdgeButton)
+						region(func(t *ui.Theme, k palette) { a.watchEdgeButton(t, k, watchCol) })
 					}
 				})
 			})
@@ -1398,13 +1399,12 @@ func (a *application) glideStep(now time.Time, still bool) bool {
 }
 
 // watchlist is the column on the right: the watched markets, headed by the
-// list's bar, whose 🔍 opens the symbol search.
-func (a *application) watchlist(t *ui.Theme, k palette) {
+// list's bar, whose 🔍 opens the symbol search; w is how wide it is.
+func (a *application) watchlist(t *ui.Theme, k palette, w *ui.Signal[float32]) {
 	if a.set.Chart.WatchFolded {
 		a.watchFoldStrip(t, k)
 		return
 	}
-	w := ui.NewSignal(a.watchWidth())
 	panel(ui.Column().Key("watch-column"), k).Style(mygostyle.Width(w), mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true)).Children(func() {
 		ui.Box().Style(mygostyle.Height(6), mygostyle.NoShrink(true))
 		a.watchBar(t, k)
@@ -1491,8 +1491,8 @@ func (a *application) watchSplitter(k palette, w *ui.Signal[float32]) {
 // watchEdgeButton is the fold button in the middle of the column's edge, over
 // the splitter that drags it: built after the column so that it takes the
 // clicks.
-func (a *application) watchEdgeButton(t *ui.Theme, k palette) {
-	ui.Column().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(a.watchWidth()-watchFoldW/2), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Width(watchFoldW), mygostyle.Justify(mygostyle.Center)).PassThrough(true).
+func (a *application) watchEdgeButton(t *ui.Theme, k palette, w *ui.Signal[float32]) {
+	ui.Column().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(func() float32 { return w.Get() - watchFoldW/2 }), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Width(watchFoldW), mygostyle.Justify(mygostyle.Center)).PassThrough(true).
 		Children(func() { a.watchFoldButton(t, k, false, false) })
 }
 
