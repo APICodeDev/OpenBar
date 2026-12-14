@@ -100,3 +100,35 @@ func TestOrderTimeValueSortsMissingLast(t *testing.T) {
 		t.Fatalf("time text = %q, want full date-time", got)
 	}
 }
+
+// The order panel queries every symbol when its filter is empty. Pairing must
+// stay inside each symbol; otherwise an ETH buy would be matched against a BTC
+// sell and the per-order PnL would be nonsense.
+func TestComputeRealStatsPairsPerSymbol(t *testing.T) {
+	orders := []trading.Order{
+		// BTC long: buy 1 @ 100, sell 1 @ 120 => +20
+		{ID: "btc-in", Symbol: "BTCUSDT", Side: "buy", Filled: "1", Price: "100", Status: "filled", Time: "1700000000000"},
+		// ETH long: buy 10 @ 50, sell 10 @ 40 => -100
+		{ID: "eth-in", Symbol: "ETHUSDT", Side: "buy", Filled: "10", Price: "50", Status: "filled", Time: "1700000001000"},
+		{ID: "btc-out", Symbol: "BTCUSDT", Side: "sell", Filled: "1", Price: "120", Status: "filled", Time: "1700000002000"},
+		{ID: "eth-out", Symbol: "ETHUSDT", Side: "sell", Filled: "10", Price: "40", Status: "filled", Time: "1700000003000"},
+	}
+	st := computeRealStats(trading.Binance, orders, 100, 0)
+	if math.Abs(st.PnLByOrder["btc-out"]-20) > 1e-9 {
+		t.Fatalf("BTC per-order PnL = %v, want +20", st.PnLByOrder["btc-out"])
+	}
+	if math.Abs(st.PnLByOrder["eth-out"]+100) > 1e-9 {
+		t.Fatalf("ETH per-order PnL = %v, want -100", st.PnLByOrder["eth-out"])
+	}
+	if math.Abs(st.RealizedPnL+80) > 1e-9 {
+		t.Fatalf("realized PnL = %v, want -80", st.RealizedPnL)
+	}
+	for _, tr := range st.Closed {
+		if tr.Symbol == "BTCUSDT" && (math.Abs(tr.OpenPrice-100) > 1e-9 || math.Abs(tr.ClosePrice-120) > 1e-9) {
+			t.Fatalf("BTC pair crossed symbols: %+v", tr)
+		}
+		if tr.Symbol == "ETHUSDT" && (math.Abs(tr.OpenPrice-50) > 1e-9 || math.Abs(tr.ClosePrice-40) > 1e-9) {
+			t.Fatalf("ETH pair crossed symbols: %+v", tr)
+		}
+	}
+}
