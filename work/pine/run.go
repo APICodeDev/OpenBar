@@ -103,6 +103,7 @@ const (
 	StyleArea
 	StyleAreaBr
 	StyleStepBr
+	StyleCandles
 )
 
 // Plot is a series the script draws.
@@ -116,6 +117,11 @@ type Plot struct {
 	Hidden   bool // display.none: worked out, not drawn
 	// ForceOverlay draws it over the candles, its script in a pane.
 	ForceOverlay bool
+}
+
+type CandleSeries struct {
+	Open, High, Low []float64
+	Wick, Border    []float64
 }
 
 // Line styles.
@@ -219,6 +225,7 @@ type Machine struct {
 	PlotColors  [][]float64 // packed colors, NaN for none: not drawn
 	PlotOffset  []int       // bars to the right each plot is drawn
 	PlotWidth   []float64
+	PlotCandles []CandleSeries
 	HlinePrice  []float64
 	HlineColor  []float64
 	FillColors  [][]float64
@@ -499,6 +506,18 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 		}
 	}
 	m.Plots = growAll(m.Plots, len(s.Plots))
+	if len(m.PlotCandles) != len(s.Plots) {
+		m.PlotCandles = make([]CandleSeries, len(s.Plots))
+	}
+	for j, p := range s.Plots {
+		if p.Style == StyleCandles {
+			c := &m.PlotCandles[j]
+			for _, row := range []*[]float64{&c.Open, &c.High, &c.Low, &c.Wick, &c.Border} {
+				*row = grow(*row)
+				m.writable = append(m.writable, *row)
+			}
+		}
+	}
 	prepare := func(row *[]float64, constant bool, v float64) {
 		if constant {
 			*row = m.constantSeries(v, n)

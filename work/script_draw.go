@@ -183,6 +183,10 @@ func scriptRangeFor(ind *indicator, k *indKind, s *series, from, to int, lo, hi 
 		for i := i0; i <= i1; i++ {
 			if v := vals[i]; !math.IsNaN(v) && !math.IsInf(v, 0) {
 				lo, hi, seen = min(lo, v), max(hi, v), true
+				if pl.Style == pine.StyleCandles {
+					cs := s.vm.PlotCandles[j]
+					lo, hi = min(lo, cs.Low[i]), max(hi, cs.High[i])
+				}
 			}
 		}
 		if seen && (pl.Style == pine.StyleHistogram || pl.Style == pine.StyleColumns || pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr) {
@@ -313,7 +317,7 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 			if plotOff(ind, k, s, j) || j >= len(s.out) || !cv.holds(pl.ForceOverlay) {
 				continue
 			}
-			bars := pl.Style == pine.StyleColumns || pl.Style == pine.StyleHistogram || pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr
+			bars := pl.Style == pine.StyleColumns || pl.Style == pine.StyleHistogram || pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr || pl.Style == pine.StyleCandles
 			if bars != (pass == 0) {
 				continue
 			}
@@ -972,6 +976,30 @@ func (a *application) drawPlot(cv canvas, ind *indicator, k *indKind, s *series,
 	w := scriptWidth(ind, s, j)
 	base := cv.y(pl.Histbase)
 	switch pl.Style {
+	case pine.StyleCandles:
+		cs := s.vm.PlotCandles[j]
+		for i := i0; i <= i1; i++ {
+			if math.IsNaN(vals[i]) {
+				continue
+			}
+			xc := cv.mid(cv.x(i + off))
+			o, cl := cv.y(cs.Open[i]), cv.y(vals[i])
+			if col, ok := toColor(cs.Wick[i]); ok {
+				p.Line(xc, cv.y(cs.High[i]), xc, min(o, cl), cv.px, col)
+				p.Line(xc, max(o, cl), xc, cv.y(cs.Low[i]), cv.px, col)
+			}
+			top, h := min(o, cl), max(float32(math.Abs(float64(o-cl))), cv.px)
+			r := ui.Rect{X: xc - cv.bw/2, Y: top, W: cv.bw, H: h}
+			if col, ok := plotColor(ind, k, s, j, i); ok {
+				p.Fill(r, col, 0)
+			}
+			if col, ok := toColor(cs.Border[i]); ok {
+				p.Line(r.X, top, r.X+r.W, top, cv.px, col)
+				p.Line(r.X, top+h, r.X+r.W, top+h, cv.px, col)
+				p.Line(r.X, top, r.X, top+h, cv.px, col)
+				p.Line(r.X+r.W, top, r.X+r.W, top+h, cv.px, col)
+			}
+		}
 	case pine.StyleColumns, pine.StyleHistogram:
 		for i := i0; i <= i1; i++ {
 			v := vals[i]

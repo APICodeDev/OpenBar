@@ -16,7 +16,7 @@ When the user asks you to write an indicator for OpenBar:
 
 1. One indicator to a file, in this folder, named .pine, in UTF-8. **The file's name is the indicator's identity in OpenBar**: renaming it makes it another indicator (the one on the chart then reads "script file not found"). The name shown is indicator()'s first argument.
 2. Start with //@version=6, and have one line indicator("Name", overlay = true or false): overlay = true draws over the bars, false in a pane of its own under them.
-3. When done, wait 2 seconds and read _status.json in the same folder: one entry a file; when ok is false, error says which line and what is wrong; fix it and look again. warnings are what OpenBar skips (plotcandle, say).
+3. When done, wait 2 seconds and read _status.json in the same folder: one entry a file; when ok is false, error says which line and what is wrong; fix it and look again. warnings are what OpenBar skips (plotbar, say).
 4. To change an indicator, change its file; for a new one, make a new file, and do not rename others' files.
 5. Write nothing outside this folder, and leave OpenBar's settings alone.
 
@@ -30,7 +30,7 @@ When the user asks you to write an indicator for OpenBar:
 - ta: sma ema rma wma vwma hma alma swma linreg stdev variance dev median percentrank highest lowest highestbars lowestbars range change mom roc rsi cci stoch mfi cmo tsi wpr tr atr bb bbw kc kcw macd dmi sar supertrend vwap obv accdist cum max min cross crossover crossunder rising falling barssince valuewhen pivothigh pivotlow correlation nvi pvi.
 - math: abs max min avg sum sqrt pow exp log log10 round floor ceil sign sin cos tan asin acos atan todegrees toradians round_to_mintick pi e.
 - Also: na nz fixnan int float bool, color.new color.rgb color.from_gradient color.r/g/b/t and colors like color.red, str.tostring (its format a pattern like "#.##" or "#,##0.00", or format.mintick / format.percent / format.volume), str.format ({0}, and {0,number,#.##} or integer / percent / currency; date and time are not yet supported and write the value as {0} does).
-- Drawing: plot (style_line linebr stepline histogram columns circles cross area; color may differ bar by bar; linewidth, offset, display = display.none), hline, fill (two plots or two hlines, with a solid color or a gradient with upper and lower bounds and colors), bgcolor, plotshape, plotchar, plotarrow.
+- Drawing: plot (style_line linebr stepline histogram columns circles cross area; color may differ bar by bar; linewidth, offset, display = display.none), hline, fill (two plots or two hlines, with a solid color or a gradient with upper and lower bounds and colors), plotcandle (separate body, wick and border colors), barcolor, bgcolor, plotshape, plotchar, plotarrow.
 - Labels: label.new(x, y, text, xloc, yloc, color, style, textcolor, size), label.delete, label.copy, label.set_* (text xy x y xloc yloc color textcolor style size), label.get_x / get_y / get_text, and methods like lb.set_text(...); every label.style_*; indicator's max_labels_count (50 unless given, 500 at most; past it the oldest go). str.tostring(x, format.mintick) shows the market's tick.
 - Lines: line.new(x1, y1, x2, y2, xloc, extend, color, style, width), delete, copy, get_x1 / x2 / y1 / y2, get_price, set_* (x1 x2 y1 y2 xy1 xy2 xloc extend color style width first_point second_point); line.style_solid / dashed / dotted / arrow_left / arrow_right / arrow_both, extend.none / left / right / both; max_lines_count.
 - Line fills: linefill.new(line1, line2, color) shades between two lines. Use set_color, get_line1, get_line2, copy and delete as functions or methods. The fill follows its lines and disappears when either line is deleted.
@@ -50,7 +50,7 @@ When the user asks you to write an indicator for OpenBar:
 
 - request.security on other markets: an error; at an interval shorter than the chart's, it works on the chart's own bars.
 - library, import, enum, matrix / map, arrays of text (array<string>, so str.split too): an error.
-- plotcandle, plotbar, barcolor: skipped.
+- plotbar: skipped.
 
 ## An example
 
