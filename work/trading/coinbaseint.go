@@ -521,7 +521,11 @@ func (c *Client) coinbaseIntPositions(ctx context.Context, symbol string) ([]Pos
 			continue
 		}
 		sym := str(r, "instrument_name")
-		size := firstText(r, "size_currency", "size")
+		// Deribit-gateway positions report short sizes as negative (the
+		// direction field is the authoritative side). Keep the magnitude:
+		// a negative Amount makes Close/Protect reject the position as an
+		// invalid decimal, leaving shorts unclosable and unprotected.
+		size := abs(firstText(r, "size_currency", "size"))
 		if sym == "" || !number(size) || !nonzero(size) {
 			continue
 		}

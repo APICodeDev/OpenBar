@@ -12,6 +12,18 @@ import (
 // contract counts (each contract holds quanto_multiplier base coins), which
 // is why the lot book marks Gate perps as Contracts.
 
+// gateFinishReject returns the finish_as reason when Gate acknowledged an
+// order but immediately cancelled it. An id in the response does not mean the
+// order is live: these reasons all mean the venue did not accept the order.
+func gateFinishReject(ack map[string]any) string {
+	switch strings.ToLower(str(ack, "finish_as")) {
+	case "", "filled", "partial_filled":
+		return ""
+	default:
+		return str(ack, "finish_as")
+	}
+}
+
 // gateSymbol converts OpenBar's BTCUSDT into Gate's BTC_USDT without
 // doubling an already-native underscore form.
 // gateText returns the wire client id. Gate V4 requires user-supplied `text`
@@ -220,7 +232,10 @@ func (c *Client) gateOrders(ctx context.Context, symbol string, history bool) ([
 			}
 			o := gateOrder(gatePriceOrder(r), true)
 			o.Algo = true
-			o.Type = "trigger"
+			// isProtectionType does not recognise "trigger", so a price order
+			// read back as trigger could not be found by ReplaceProtection and
+			// a second stop was left on the venue. Use a canonical stop type.
+			o.Type = "stop_loss"
 			setExitTrigger(&o)
 			out = append(out, o)
 		}
@@ -300,9 +315,13 @@ func (c *Client) gatePlace(ctx context.Context, r OrderRequest) (Order, error) {
 		body["side"] = r.Side
 		body["type"] = map[string]string{"market": "market", "limit": "limit"}[r.Type]
 		body["amount"] = r.Amount
-		body["time_in_force"] = "gtc"
+		// Gate spot market orders only accept ioc/fok; gtc is rejected. Limit
+		// orders use gtc so unfilled size rests on the book.
 		if r.Type == "limit" {
+			body["time_in_force"] = "gtc"
 			body["price"] = r.Price
+		} else {
+			body["time_in_force"] = "ioc"
 		}
 		// Gate spot market BUY reads `amount` as quote spend, while a limit
 		// order reads it as a base quantity. A base-quantity market buy must be
@@ -337,9 +356,10 @@ func (c *Client) gatePlace(ctx context.Context, r OrderRequest) (Order, error) {
 			body["price"] = r.Price
 			body["tif"] = "gtc"
 		}
-		if r.stopLoss != "" {
-			body["stp_act"] = true
-		}
+		// Gate does not attach preset TP/SL to the entry order (stp_act is a
+		// self-trade-prevention flag, not protection, and is rejected without
+		// an STP group). exchangeAttachesEntryProtection excludes Gate, so
+		// exits are placed after the fill by the guardian instead.
 	}
 	path := "/api/v4/spot/orders"
 	if c.cfg.Market == Perpetual {
@@ -353,12 +373,23 @@ func (c *Client) gatePlace(ctx context.Context, r OrderRequest) (Order, error) {
 	if e != nil {
 		return Order{}, e
 	}
+	// Gate can acknowledge an order with an id yet cancel it immediately;
+	// finish_as carries the reason (reduce_only, depth_not_enough, small, ioc,
+	// ...). Reporting that as a success hides a failed close or entry.
+	if reason := gateFinishReject(ack); reason != "" {
+		return Order{}, &APIError{Exchange: Gate, Code: reason, Message: c.redact(reason)}
+	}
 	o := Order{ID: str(ack, "id"), ClientID: r.ClientID}
 	return completeOrder(o, r), nil
 }
 
 func (c *Client) gateCancel(ctx context.Context, o Order) error {
 	native := gateSymbol(o.Symbol)
+	if o.ID == "" && c.cfg.Market == Spot {
+		// DELETE /spot/orders/ with an empty id cancels every open order on
+		// the currency pair. Never send a blanket cancel for one client id.
+		return errors.New("Gate spot cancel requires an order ID; refresh orders first")
+	}
 	path := "/api/v4/spot/orders/" + o.ID
 	q := values("currency_pair", native)
 	if c.cfg.Market == Perpetual {
@@ -389,7 +420,11 @@ func (c *Client) gateProtect(ctx context.Context, p Position, price, kind, id st
 	if e != nil || size <= 0 {
 		return Order{}, errors.New("Gate protection size must be an integer contract count")
 	}
-	if p.Side == "short" {
+	// For a reduce-only close the size sign is the trade direction: selling to
+	// close a long is negative, buying to close a short is positive. The old
+	// code negated shorts, which sent a positive (buy) size for a long stop:
+	// reduce-only then cancelled it on trigger, leaving the position exposed.
+	if p.Side == "long" {
 		size = -size
 	}
 	// Gate price-triggered orders use a nested {initial, trigger} structure at

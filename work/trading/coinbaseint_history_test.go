@@ -83,3 +83,37 @@ func TestCoinbaseIntHistoryFallbackSources(t *testing.T) {
 		}
 	}
 }
+
+// A Deribit-gateway short reports a negative size_currency. The direction
+// field carries the side; the position amount must be its positive magnitude
+// or Close/Protect reject it as an invalid decimal and the short stays open.
+func TestCoinbaseIntShortPositionAmountIsPositive(t *testing.T) {
+	var closeAmount string
+	routes := map[string]func(*http.Request) (int, string){
+		"POST /api/v2/public/auth": func(*http.Request) (int, string) {
+			return 200, `{"jsonrpc":"2.0","result":{"access_token":"gateway-token","expires_in":900}}`
+		},
+		"GET /api/v2/private/get_positions": func(*http.Request) (int, string) {
+			return 200, `{"jsonrpc":"2.0","result":[{"instrument_name":"BTC-USD-PERP","direction":"sell","size_currency":"-0.0015","size":"-0.0015","average_price":"60000","mark_price":"61000","floating_profit_loss":"15","leverage":5}]}`
+		},
+		"GET /api/v2/private/buy": func(r *http.Request) (int, string) {
+			closeAmount = r.URL.Query().Get("amount")
+			label := r.URL.Query().Get("label")
+			return 200, `{"jsonrpc":"2.0","result":{"order":{"order_id":"c1","label":"` + label + `","instrument_name":"BTC-USD-PERP","direction":"buy","order_type":"market","amount":"0.0015","filled_amount":"0","order_state":"open","creation_timestamp":1700000000000},"trades":[]}}`
+		},
+	}
+	c := newRoutedClient(t, Config{Exchange: CoinbaseInt, Market: Perpetual, APIKey: "key-name", Secret: testPEMKey}, routes)
+	ps, e := c.Positions(context.Background(), "BTC-USD-PERP")
+	if e != nil || len(ps) != 1 {
+		t.Fatalf("positions: %v %+v", e, ps)
+	}
+	if ps[0].Side != "short" || ps[0].Amount != "0.0015" {
+		t.Fatalf("short position = %+v; want side=short amount=0.0015", ps[0])
+	}
+	if _, e := c.Close(context.Background(), ps[0]); e != nil {
+		t.Fatalf("close short failed: %v", e)
+	}
+	if closeAmount != "0.0015" {
+		t.Fatalf("close buy amount = %q, want 0.0015", closeAmount)
+	}
+}
