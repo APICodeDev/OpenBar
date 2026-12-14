@@ -154,6 +154,43 @@ func TestSingleIndicatorSettingsFit(t *testing.T) {
 	}
 }
 
+// A parameter's description hides until the pointer rests on its circled-!
+// icon, as TradingView's: the tip text is never laid out as a row of its own.
+func TestIndicatorParamTipShowsOnHoverOnly(t *testing.T) {
+	const tip = "周期是均线计算所用的 K 线根数"
+	p := pnum("周期", 5, 1, 100, 1)
+	p.tip = tip
+	kind := indKind{
+		key: "test-tip", short: "Tip", name: "Tip",
+		plots:  []plotDef{line("Last Plot", "#2962ff")},
+		params: []paramDef{p},
+		calc:   calcMA,
+	}
+	original := indKinds
+	indKinds = append(indKinds, kind)
+	t.Cleanup(func() { indKinds = original })
+
+	a := withIndicators(kind.key)
+	tt := newTester(a, true)
+	tt.Resize(1320, 820)
+	a.openIndicator(a.indicators[0].ID)
+	tt.Frame()
+	tt.Frame()
+
+	if _, ok := tt.Find(tip); ok {
+		t.Fatalf("param tip is shown before hover: %v", tt.Texts())
+	}
+	icon := findBounds(t, tt, lang.T("说明"))
+	tt.MoveTo(testPoint(icon.X+icon.W/2, icon.Y+icon.H/2))
+	tt.Frame()
+	tt.Advance(700 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find(tip); !ok {
+		t.Fatalf("hover did not show the param tip %q: %v", tip, tt.Texts())
+	}
+	shot(t, tt, "indicator-param-tip-hover")
+}
+
 // The search finds kinds by their Chinese names too.
 func TestSearchKinds(t *testing.T) {
 	all := "MA EMA BOLL MACD RSI KDJ VOL AMO VPVR OI LIQ LIQMAP CVD VolZ SVWAP BigTrades OBI Absorb SpotPerp Heatmap WMA HMA VWMA VWAP KC DC Ichimoku SAR SuperTrend DMI Aroon Pivots HL StochRSI CCI WR ROC TRIX BIAS ATR OBV MFI CMF EMA Cross ST Strategy Trend Follow SMC Patterns Chan LinReg RSI Div"

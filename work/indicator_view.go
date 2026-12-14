@@ -1187,6 +1187,9 @@ func widthButtons(t *ui.Theme, k palette, key string, cur float64, set func(floa
 
 var editIcon = svg("<path d='M10.5 3 13 5.5 6 12.5H3.5V10z'/><path d='M9 4.5 11.5 7'/>")
 
+// tipIcon marks a parameter whose description shows on hover, as TradingView's.
+var tipIcon = svg("<circle cx='8' cy='8' r='6.2'/><path d='M8 4.6v4.2'/><circle cx='8' cy='11.4' r='.6' fill='currentColor' stroke='none'/>")
+
 // paramRow sets parameter j of ind as its kind has it: a number, a check
 // box, a choice or a color.
 // paramLines are the places of params as the settings lay them out: a line
@@ -1227,7 +1230,7 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 		row(name, func() {
 			a.paramControl(kind, ind, id, line[0], true)
 			if first.tip != "" {
-				ui.Text(lang.T(first.tip)).Style(mygostyle.FontSize(12), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.Grow(1), mygostyle.MinWidth(0))
+				ui.Icon(tipIcon).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.NoShrink(true), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.Cursor(mygostyle.CursorHelp)).Label(lang.T("说明")).Tooltip(lang.T(first.tip))
 			}
 		})
 		return
