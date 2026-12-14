@@ -66,6 +66,9 @@ jobs:
           go build -o /dev/null tools/release.go
           go build -o /dev/null tools/licenses.go
 
+      - name: Phishing comment rules
+        run: node .github/scripts/phishing.test.js
+
   pr-preview:
     name: PR Preview (${{ matrix.platform }})
     if: github.event_name == 'pull_request'
