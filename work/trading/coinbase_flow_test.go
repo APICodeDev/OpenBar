@@ -16,8 +16,8 @@ func TestCoinbaseFullFlow(t *testing.T) {
 			return 200, `{"accounts":[{"uuid":"1","currency":"USDT","available_balance":{"value":"100"},"hold":{"value":"20"}}]}`
 		},
 		"GET /api/v3/brokerage/orders/historical/batch": func(r *http.Request) (int, string) {
-			if got := r.URL.Query().Get("product_id"); got != "BTC-USDC" {
-				t.Errorf("product_id = %q, want BTC-USDC", got)
+			if got := r.URL.Query().Get("product_ids"); got != "BTC-USDC" {
+				t.Errorf("product_ids = %q, want BTC-USDC", got)
 			}
 			if got := r.URL.Query().Get("order_status"); got != "OPEN" {
 				t.Errorf("order_status = %q, want OPEN", got)

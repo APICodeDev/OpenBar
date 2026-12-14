@@ -161,9 +161,19 @@ func bybitOrder(r map[string]any) Order {
 		Time:         firstText(r, "createTime", "updatedTime"),
 		ReduceOnly:   str(r, "reduceOnly") == "true",
 	}
-	if kind := strings.ToLower(str(r, "stopOrderType")); kind == "stoploss" || kind == "takeprofit" {
+	// Bybit reports attached TP/SL as stopOrderType StopLoss/TakeProfit and
+	// trigger-price condition orders (Protect) as Stop. Normalise to the
+	// adapter's canonical stop_loss/take_profit types: the raw "stoploss" was
+	// not in isProtectionType, so ReplaceProtection refused to touch these
+	// orders and could leave a second stop on the venue.
+	if kind := strings.ToLower(str(r, "stopOrderType")); kind == "stoploss" || kind == "takeprofit" || kind == "stop" {
 		o.Algo = true
-		o.Type = kind
+		switch kind {
+		case "stoploss", "stop":
+			o.Type = "stop_loss"
+		case "takeprofit":
+			o.Type = "take_profit"
+		}
 		if o.Amount == "" {
 			o.Amount = str(r, "qty")
 		}
@@ -442,11 +452,26 @@ func (c *Client) bybitPositionMode(ctx context.Context) (string, error) {
 	case "0", "one_way_mode", "oneway":
 		return "net", nil
 	}
-	// Bybit hedge accounts are also detectable from positionIdx on open positions.
+	// /v5/account/info on standard accounts omits positionMode. Ask the raw
+	// position list: a hedge account returns positionIdx 1/2 rows even with a
+	// zero size, while a one-way account only ever returns idx 0. Judging the
+	// wire rows (not just open positions) lets the first hedge-mode order carry
+	// the required 1/2 instead of being rejected for positionIdx=0.
+	q := values("category", "linear", "settleCoin", "USDT")
+	v2, e := c.request(ctx, "GET", "/v5/position/list", q, nil, "")
+	if e == nil {
+		if rs, re := bybitRows(v2); re == nil {
+			for _, r := range rs {
+				switch str(r, "positionIdx") {
+				case "1", "2":
+					return "hedge", nil
+				}
+			}
+		}
+	}
+	// Fall back to the parsed open positions when the raw rows are unavailable.
 	ps, e := c.bybitPositions(ctx, "")
 	if e != nil {
-		// Account info on standard accounts omits positionMode; with no
-		// open positions we cannot infer hedge, so assume one-way.
 		return "net", nil
 	}
 	for _, p := range ps {
