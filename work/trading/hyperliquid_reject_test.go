@@ -147,13 +147,52 @@ func TestHLWirePriceTick(t *testing.T) {
 		"0.0467234": "0.046723",
 	}
 	for in, want := range cases {
-		got, e := hlWirePrice(in)
+		// szDecimals=0 applies no extra decimal cap, isolating the 5-figure rule.
+		got, e := hlWirePrice(in, 0)
 		if e != nil || got != want {
-			t.Errorf("hlWirePrice(%s) = %s, %v; want %s", in, got, e, want)
+			t.Errorf("hlWirePrice(%s, 0) = %s, %v; want %s", in, got, e, want)
 		}
 	}
-	if _, e := hlWirePrice("0"); e == nil {
+	if _, e := hlWirePrice("0", 0); e == nil {
 		t.Error("zero price accepted")
+	}
+}
+
+// A low-priced coin with szDecimals=1 must not wire more than 6-1=5 decimals;
+// six-decimal prices are rejected by the venue. Rounding onto the 5-decimal
+// tick keeps the price valid.
+func TestHLWirePriceRespectsSzDecimals(t *testing.T) {
+	cases := map[string]string{
+		"0.012345":  "0.01235",
+		"0.099999":  "0.1",
+		"0.0123456": "0.01235",
+	}
+	for in, want := range cases {
+		got, e := hlWirePrice(in, 1)
+		if e != nil || got != want {
+			t.Errorf("hlWirePrice(%s, 1) = %s, %v; want %s", in, got, e, want)
+		}
+	}
+}
+
+// hlWireFloat must not strip the trailing zeros of an integer: doing so wires
+// "100" as "1" and silently fills a hundredth of the requested size. This
+// affects market amounts and every close/protect size derived from szi.
+func TestHLWireFloatKeepsIntegers(t *testing.T) {
+	cases := map[string]string{
+		"100":     "100",
+		"10":      "10",
+		"1000":    "1000",
+		"0.0015":  "0.0015",
+		"1.500":   "1.5",
+		"250.000": "250",
+		"0":       "0",
+	}
+	for in, want := range cases {
+		got, e := hlWireFloat(in)
+		if e != nil || got != want {
+			t.Errorf("hlWireFloat(%s) = %s, %v; want %s", in, got, e, want)
+		}
 	}
 }
 

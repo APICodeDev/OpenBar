@@ -27,7 +27,7 @@ func TestHyperliquidFullFlow(t *testing.T) {
 		"POST /info type=l2Book": func(r *http.Request) (int, string) {
 			return 200, `{"coin":"BTC","levels":[[{"px":"59900","sz":"2"}],[{"px":"60100","sz":"2"}]],"time":"1700000000000"}`
 		},
-		"POST /info type=openOrders": func(r *http.Request) (int, string) {
+		"POST /info type=frontendOpenOrders": func(r *http.Request) (int, string) {
 			return 200, `[{"oid":7,"cloid":"0x00000000000000000000000000000001","coin":"BTC","side":"B","orderType":"limit","sz":"0.01","limitPx":"59000","timestamp":1700000000000}]`
 		},
 		"POST /info type=userFills": func(r *http.Request) (int, string) {

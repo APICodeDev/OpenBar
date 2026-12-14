@@ -129,14 +129,22 @@ func (c *Client) hlSpotMeta(ctx context.Context) (map[string]hlSpotPair, error) 
 			if b, err := json.Marshal(row); err == nil {
 				_ = json.Unmarshal(b, &p)
 			}
-			if !strings.Contains(p.Name, "/") || strings.HasPrefix(p.Name, "@") {
+			if !strings.Contains(p.Name, "/") {
 				continue
 			}
-			base, quote := strings.SplitN(p.Name, "/", 2)[0], ""
+			base := strings.SplitN(p.Name, "/", 2)[0]
+			quote := ""
 			sz := 0
 			if len(p.Tokens) > 1 {
+				// Most spot pairs (HYPE, @107, ...) are named by token index in
+				// universe; the tokens array carries the real symbol. Use the
+				// base token's name when it is a concrete symbol so users can
+				// trade HYPEUSDC even though the wire coin is "@107/USDC".
 				if t, ok := tokens[p.Tokens[0]]; ok {
 					sz = t.SzDecimals
+					if t.Name != "" && !strings.HasPrefix(t.Name, "@") {
+						base = t.Name
+					}
 				}
 				if t, ok := tokens[p.Tokens[1]]; ok && t.Name != "" {
 					quote = t.Name
@@ -547,11 +555,28 @@ func hlOrderFromInfo(r map[string]any, history bool) Order {
 		o.AvgPrice = str(r, "px")
 		o.Filled = o.Amount
 	}
+	// frontendOpenOrders marks resting TP/SL with isTrigger and triggerPx.
+	// Without this, a protective order read back as a plain limit (Algo=false)
+	// and ReplaceProtection could not match it, leaving a second stop on the
+	// venue. Ordinary limits carry triggerPx:"0.0", which is not a trigger.
+	if !history && !positive(o.TriggerPrice) {
+		o.TriggerPrice = ""
+	}
+	if !history && (str(r, "isTrigger") == "true" || positive(o.TriggerPrice)) {
+		o.Algo = true
+		if !isProtectionType(o.Type) {
+			o.Type = "stop_loss"
+		}
+		setExitTrigger(&o)
+	}
 	return o
 }
 
 func (c *Client) hlOrders(ctx context.Context, symbol string, history bool) ([]Order, error) {
-	typ := "openOrders"
+	// frontendOpenOrders carries isTrigger/triggerPx/orderType for resting
+	// TP/SL orders; plain openOrders omits them, so stops read back as ordinary
+	// limit orders (Algo=false) and ReplaceProtection could not find them.
+	typ := "frontendOpenOrders"
 	if history {
 		typ = "userFills"
 	}
@@ -694,7 +719,7 @@ func (c *Client) hlPlace(ctx context.Context, r OrderRequest) (Order, error) {
 	if c.cfg.Market == Spot {
 		price, e = hlSpotWirePrice(price, szDecimals)
 	} else {
-		price, e = hlWirePrice(price)
+		price, e = hlWirePrice(price, szDecimals)
 	}
 	if e != nil {
 		return Order{}, e
@@ -758,11 +783,11 @@ func (c *Client) hlProtect(ctx context.Context, p Position, trigger, kind, id st
 	if c.cfg.Market == Spot {
 		return Order{}, errors.New("Hyperliquid spot has no position protection")
 	}
-	asset, _, e := c.hlAssetFor(ctx, p.Symbol)
+	asset, szDecimals, e := c.hlAssetFor(ctx, p.Symbol)
 	if e != nil {
 		return Order{}, e
 	}
-	px, e := hlWirePrice(trigger)
+	px, e := hlWirePrice(trigger, szDecimals)
 	if e != nil {
 		return Order{}, e
 	}

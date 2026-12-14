@@ -23,7 +23,7 @@ func hlSpotClient(t *testing.T, exchange func(*http.Request) (int, string)) (*Cl
 		"POST /info type=spotClearinghouseState": func(*http.Request) (int, string) {
 			return 200, `{"balances":[{"coin":"USDC","token":0,"total":"6.94","hold":"0"},{"coin":"PURR","token":1,"total":"20","hold":"2"}],"tokenToAvailableAfterMaintenance":[[0,"6.94"],[1,"18"]]}`
 		},
-		"POST /info type=openOrders": func(*http.Request) (int, string) {
+		"POST /info type=frontendOpenOrders": func(*http.Request) (int, string) {
 			return 200, `[{"oid":1,"coin":"PURR/USDC","side":"B","sz":"10","origSz":"10","limitPx":"0.0546","timestamp":1700000000000}]`
 		},
 		"POST /info type=userFills": func(*http.Request) (int, string) {

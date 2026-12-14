@@ -169,16 +169,26 @@ func hlPrivateKey(secret string) (*secp256k1.PrivateKey, error) {
 	return secp256k1.PrivKeyFromBytes(b), nil
 }
 
-// hlWirePrice rounds a price onto Hyperliquid's tick. Its step is one unit
-// in the fourth decimal place below the price's magnitude: BTC's is 1,
-// ETH's 0.1, SOL's 0.001. A market buy's aggressive buffer produced prices
-// like 46246.462, which the venue rejects with "Order has invalid price".
-func hlWirePrice(s string) (string, error) {
+// hlWirePrice rounds a price onto Hyperliquid's tick. The venue requires both
+// at most five significant figures (one unit in the fourth decimal place below
+// the price's magnitude) and no more than 6-szDecimals decimals. Taking the
+// coarser of the two keeps large prices on their 5-figure tick and stops a low
+// price such as 0.012345 (szDecimals=1) from being wired with too many decimals,
+// which the venue rejects as "Order has invalid price".
+func hlWirePrice(s string, szDecimals int) (string, error) {
 	f, e := strconv.ParseFloat(strings.TrimSpace(s), 64)
 	if e != nil || math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
 		return "", errors.New("Invalid Hyperliquid price")
 	}
 	tick := math.Pow10(int(math.Floor(math.Log10(f))) - 4)
+	if maxDecimals := 6 - szDecimals; maxDecimals < 6 {
+		if maxDecimals < 0 {
+			maxDecimals = 0
+		}
+		if min := math.Pow10(-maxDecimals); tick < min {
+			tick = min
+		}
+	}
 	rounded := math.Round(f/tick) * tick
 	out := strconv.FormatFloat(rounded, 'f', 8, 64)
 	return strings.TrimRight(strings.TrimRight(out, "0"), "."), nil
@@ -228,7 +238,12 @@ func hlWireFloat(s string) (string, error) {
 	if i := strings.IndexByte(s, '.'); i >= 0 && len(s)-i-1 > 8 {
 		s = s[:i+9]
 	}
-	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	// Only strip trailing zeros when there is a decimal point. Stripping the
+	// zeros of an integer ("100" -> "1", "1000" -> "1") would wire a tenth or a
+	// hundredth of the intended size and silently under-fill the order.
+	if strings.Contains(s, ".") {
+		s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	}
 	if s == "" || s == "-0" {
 		s = "0"
 	}
