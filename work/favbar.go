@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"slices"
 
 	s "github.com/egoist/mygo/style"
@@ -20,7 +21,6 @@ var (
 )
 
 const (
-	favButton = 38 // a tool's button on the bar
 	favTradeW = 54 // the 交易 button after the last drawing tool
 	favGrip   = 20
 )
@@ -47,7 +47,7 @@ func (a *application) toggleFav(kind string) {
 
 // favSize is the bar's width and height.
 func (a *application) favSize() (float32, float32) {
-	return 10 + favGrip + float32(len(a.set.FavTools))*(favButton+2) + 2 + favTradeW, favButton + 8
+	return 10 + favGrip + float32(len(a.set.FavTools))*(toolBtn+2) + 2 + favTradeW, toolBtn + 8
 }
 
 // favRoom is how far across and down the charts the bar's top left can go:
@@ -57,11 +57,18 @@ func (a *application) favRoom() (float32, float32) {
 	return max(a.area.W-axisW-w, 0), max(a.area.H-timeH-h, 0)
 }
 
-// favAt is the bar's top left in the chart. When the docked Order Book panel
-// narrows the chart and the bar is kept near its top-right default, step it
-// visually below the chart legend without mutating FavX/FavY so it returns to
-// the top-right corner once the panel closes.
+// favAt is the bar's top left in the chart, on whole DIPs so its icons draw
+// as sharp as the tools' column.
 func (a *application) favAt() (float32, float32) {
+	x, y := a.favSpot()
+	return float32(math.Round(float64(x))), float32(math.Round(float64(y)))
+}
+
+// favSpot is where the bar goes. When the docked Order Book panel narrows the
+// chart and the bar is kept near its top-right default, step it visually below
+// the chart legend without mutating FavX/FavY so it returns to the top-right
+// corner once the panel closes.
+func (a *application) favSpot() (float32, float32) {
 	rw, rh := a.favRoom()
 	x, y := float32(a.set.FavX)*rw, float32(a.set.FavY)*rh
 	if !a.set.OrderBook && !a.set.GEX || a.set.FavY > 0.05 || a.area.W <= 0 || len(a.cells) == 0 {
@@ -184,16 +191,16 @@ func (a *application) favBar(t *ui.Theme, k palette) {
 	}
 	position := func() ui.Point { x, y := a.favAt(); return ui.Point{X: x, Y: y} }
 	pos := modelValue(a, position)
-	bar := ui.Row().Key("fav-bar").Style(s.Position(s.Absolute), ui.LivePose(func() s.Transform { p := pos.Get(); return s.Transform{X: p.X, Y: p.Y} }), s.Height(favButton+8), s.Padding(0, 4), s.Gap(2), s.Align(s.Center), s.Radius(7), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.22)})).Label(lang.T("常用工具栏"))
+	bar := ui.Row().Key("fav-bar").Style(s.Position(s.Absolute), ui.LivePose(func() s.Transform { p := pos.Get(); return s.Transform{X: p.X, Y: p.Y} }), s.Height(toolBtn+8), s.Padding(0, 4), s.Gap(2), s.Align(s.Center), s.Radius(7), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.22)})).Label(lang.T("常用工具栏"))
 	type placement struct {
 		size   ui.Size
 		legend int
 	}
 	ui.Watch(func() placement { return placement{bar.Size().Get(), a.legendLayout.Get()} }, func(_, _ placement) { pos.Set(position()) })
 	bar.Children(func() {
-		a.dragGrip(t, k, "fav-grip", lang.T("拖动常用工具栏"), lang.T("按住拖动，右键可固定到顶栏"), favGrip, favButton, 17, func(dx, dy float32) { a.moveFav(dx, dy); pos.Set(position()) }).
+		a.dragGrip(t, k, "fav-grip", lang.T("拖动常用工具栏"), lang.T("按住拖动，右键可固定到顶栏"), favGrip, toolBtn, 17, func(dx, dy float32) { a.moveFav(dx, dy); pos.Set(position()) }).
 			ContextMenu(a.favPlaceMenu)
-		a.favButtons(t, k, favButton, 21, favTradeW)
+		a.favButtons(t, k, toolBtn, toolIcon, favTradeW) // as large as the tools' column
 	})
 }
 
@@ -234,8 +241,12 @@ func (a *application) favButtons(t *ui.Theme, k palette, size, icon, tradeW floa
 			Label(lang.F("常用 %s", lang.T(tl.label))).Tooltip(lang.T(tl.label))
 		on := func() bool { return selected.Get() == kind }
 		b.Style(s.Hover(s.Background(k.hover)), s.When(on, s.Background(k.chosen)))
+		glyph := tl.icon
+		if icon >= toolIcon {
+			glyph = fine(glyph)
+		}
 		b.Children(func() {
-			ui.Icon(tl.icon).Style(s.Width(icon), s.Height(icon), s.TextColor(t.Text), s.When(on, s.TextColor(k.accent)))
+			ui.Icon(glyph).Style(s.Width(icon), s.Height(icon), s.TextColor(t.Text), s.When(on, s.TextColor(k.accent)))
 		})
 		b.ContextMenu(func(m *ui.Menu) {
 			m.Item(lang.T("从常用工具栏移除")).OnClick(func() {

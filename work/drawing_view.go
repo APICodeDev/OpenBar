@@ -68,6 +68,7 @@ func (a *application) groupOf(kind string) (toolGroup, bool) {
 const (
 	toolsW    = 52  // the column of tools on the left
 	toolBtn   = 38  // a button in it, the column whole in the window as it first opens
+	toolIcon  = 24  // its icon, drawn fine
 	undoLimit = 100 // steps back the drawings remember
 )
 
@@ -742,7 +743,7 @@ func toolButton(t *ui.Theme, k palette, key, tip string, icon *ui.SVG, on bool) 
 		b.Style(s.Hover(s.Background(k.hover)))
 	}
 	return b.Children(func() {
-		ui.Icon(fine(icon)).Style(s.Width(24), s.Height(24), s.TextColor(col))
+		ui.Icon(fine(icon)).Style(s.Width(toolIcon), s.Height(toolIcon), s.TextColor(col))
 	})
 }
 
