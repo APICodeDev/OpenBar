@@ -828,24 +828,9 @@ func (a *application) runBarTimes(run *autoTradeRuntime) (closed, prev int64, ok
 func (a *application) runPineEnv(run *autoTradeRuntime, bars []market.Bar) pine.Env {
 	iv, _ := market.ParseInterval(run.Interval)
 	ms := iv.Ms()
-	env := pine.Env{Tick: a.tick(run.Symbol), Ticker: run.Symbol, IntervalMs: ms,
-		Period: tvPeriod(ms), Loc: time.UTC, DayOf: midnights(time.UTC)}
-	// syminfo.mincontract is the frozen account's exchange lot rule, so a
-	// strategy sizing by it rounds to a quantity that venue accepts.
-	if sp, ok := trading.OrderSpec(run.Cfg.Account.Exchange, run.Native); ok && sp.MinQty > 0 {
-	}
-	if in, ok := market.InstrumentOf(run.Symbol); ok {
-		env.DayOf, env.Loc = in.SessionStart, newYork
-		switch {
-		case in.Loc != nil:
-			env.Loc = in.Loc
-		case in.Future:
-			env.Loc = chicago
-		}
-	}
-	if n := len(bars); n > 0 && ms > 0 {
-		env.LastClosed = time.Now().UnixMilli()+a.clock >= bars[n-1].T+ms
-	}
+	n := len(bars)
+	closed := n > 0 && ms > 0 && time.Now().UnixMilli()+a.clock >= bars[n-1].T+ms
+	env, _ := a.indEnvFor(run.Symbol, ms, closed)
 	return env
 }
 

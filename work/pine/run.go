@@ -204,6 +204,8 @@ type Shape struct {
 
 // Env is what a script knows of the chart it runs on.
 type Env struct {
+	ChartBG    float64 // chart.bg_color, packed RGBA
+	ChartFG    float64 // chart.fg_color, packed RGBA
 	Tick       float64 // syminfo.mintick
 	Ticker     string
 	IntervalMs int64
@@ -358,8 +360,13 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 	if m == nil || m.s != s || m.Err != nil || from < 0 || from > m.n {
 		m, from = &Machine{s: s}, 0
 	}
+	if env.ChartBG == 0 && env.ChartFG == 0 {
+		env.ChartBG, env.ChartFG = 0x131722ff, 0xffffffff
+	}
 	sameInputs := m.setInputs(s, inputs)
-	if from == 0 && sameInputs && m.samePrefix(bars, env) {
+	if m.env.ChartBG != env.ChartBG || m.env.ChartFG != env.ChartFG {
+		from = 0
+	} else if from == 0 && sameInputs && m.samePrefix(bars, env) {
 		from = m.n - 1
 	}
 	resized := len(bars) != m.n

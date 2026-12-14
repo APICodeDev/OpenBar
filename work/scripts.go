@@ -168,14 +168,20 @@ func loadLoc(name string) *time.Location {
 	return time.UTC
 }
 
-// pineEnv is what the scripts know of the chart, and a key that changes
-// with it: the exchange's clock and its trading days, as on TradingView,
-// which starts a pair's day at midnight UTC.
 func (a *application) pineEnv() (pine.Env, string) {
-	iv, _ := intervalOf(a.interval)
-	env := pine.Env{Tick: a.tick(a.symbol), Ticker: a.symbol, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), Loc: time.UTC,
-		DayOf: midnights(time.UTC)}
-	if in, ok := market.InstrumentOf(a.symbol); ok {
+	ms := a.intervalMs()
+	n := len(a.bars)
+	closed := n > 0 && ms > 0 && time.Now().UnixMilli()+a.clock >= a.bars[n-1].T+ms
+	return a.indEnvFor(a.symbol, ms, closed)
+}
+
+func (a *application) indEnvFor(sym string, ms int64, closed bool) (pine.Env, string) {
+	bg := a.set.Chart.Background.or(a.pal.bg)
+	fg := onColor(bg)
+	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: ms, Period: tvPeriod(ms), Loc: time.UTC,
+		ChartBG: pine.Pack(bg.R, bg.G, bg.B, bg.A), ChartFG: pine.Pack(fg.R, fg.G, fg.B, fg.A),
+		DayOf: midnights(time.UTC), LastClosed: closed}
+	if in, ok := market.InstrumentOf(sym); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
 		switch {
 		case in.Loc != nil:
@@ -184,10 +190,7 @@ func (a *application) pineEnv() (pine.Env, string) {
 			env.Loc = chicago
 		}
 	}
-	if n := len(a.bars); n > 0 && iv.ms > 0 {
-		env.LastClosed = time.Now().UnixMilli()+a.clock >= a.bars[n-1].T+iv.ms
-	}
-	return env, fmt.Sprint(a.symbol, iv.ms, env.Tick, env.LastClosed)
+	return env, fmt.Sprint(sym, ms, env.Tick, closed, uint32(env.ChartBG), uint32(env.ChartFG))
 }
 
 // tvPeriod is a bar size as TradingView's timeframe.period has it.
