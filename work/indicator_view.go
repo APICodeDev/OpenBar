@@ -1230,7 +1230,7 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 		row(name, func() {
 			a.paramControl(kind, ind, id, line[0], true)
 			if first.tip != "" {
-				ui.Icon(tipIcon).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.NoShrink(true), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.Cursor(mygostyle.CursorHelp)).Label(lang.T("说明")).Tooltip(lang.T(first.tip))
+				ui.Icon(tipIcon).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.NoShrink(true), mygostyle.TextColor(mygostyle.Palette.TextMuted)).Label(lang.T("说明")).Tooltip(lang.T(first.tip))
 			}
 		})
 		return
