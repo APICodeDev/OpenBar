@@ -68,10 +68,12 @@ type drawing struct {
 	Reverse   bool       `json:",omitzero"`
 	LevelText int        `json:",omitzero"`
 	LabelSide int        `json:",omitzero"`
-	// A Gann box's levels across, at prices, and down, at times: shown
-	// unless turned off, as when only the times measure equal spans.
+	// A Gann box's levels across, at prices, and down, at times, each with
+	// the box's sides along them, and its diagonals: shown unless turned
+	// off, as when only the prices or the times measure equal spans.
 	PriceLevels tri     `json:",omitzero"`
 	TimeLevels  tri     `json:",omitzero"`
+	Diagonals   tri     `json:",omitzero"`
 	Trend       tri     `json:",omitzero"`
 	BandMult    float64 `json:",omitzero"` // an anchored VWAP's ±Nσ band multiplier (0 for none)
 
@@ -410,16 +412,16 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 		yl := ay0 + (ay1-ay0)*(x-ax0)/(ax1-ax0)
 		return y >= yl+lo && y <= yl+hi
 	case "gann_box":
-		// Inside it where its background shows, as a rectangle; else on its
-		// edges, its levels or its diagonals.
-		if backOn(d) {
-			return inside(x0, y0, x1, y1)
-		}
-		if near(x0, y0, x1, y0) || near(x0, y1, x1, y1) || near(x0, y0, x0, y1) || near(x1, y0, x1, y1) ||
-			near(x0, y0, x1, y1) || near(x0, y1, x1, y0) {
+		// Inside it where its background shows, as a rectangle; else on the
+		// sides, levels and diagonals it draws.
+		if backOn(d) && inside(x0, y0, x1, y1) {
 			return true
 		}
 		prices, times := d.PriceLevels.on(true), d.TimeLevels.on(true)
+		if prices && (near(x0, y0, x1, y0) || near(x0, y1, x1, y1)) || times && (near(x0, y0, x0, y1) || near(x1, y0, x1, y1)) ||
+			d.Diagonals.on(true) && (near(x0, y0, x1, y1) || near(x0, y1, x1, y0)) {
+			return true
+		}
 		for _, lv := range shownLevels(d) {
 			f := levelShare(d, lv.V)
 			gx, gy := x0+(x1-x0)*f, y0+(y1-y0)*f
@@ -912,10 +914,10 @@ func gannLevels() []fibLevel {
 	}
 }
 
-// drawGannBox draws a Gann box: the box between its corners, its
-// background, its levels across as prices and down as times, labeled by
-// the side and over the top, either set turned off by its settings, and its
-// two diagonals.
+// drawGannBox draws a Gann box: its background between its corners, its
+// levels across as prices and down as times, labeled by the side and over
+// the top, each with the box's sides along it, and its two diagonals; its
+// settings turn off either set of levels and the diagonals.
 func (a *application) drawGannBox(p *ui.Painter, plot ui.Rect, m mapper, d *drawing, x0, y0, x1, y1 float32, col mygostyle.Color, w float32) {
 	box := ui.Rect{X: min(x0, x1), Y: min(y0, y1), W: float32(math.Abs(float64(x1 - x0))), H: float32(math.Abs(float64(y1 - y0)))}
 	if backOn(d) {
@@ -957,9 +959,20 @@ func (a *application) drawGannBox(p *ui.Painter, plot ui.Rect, m mapper, d *draw
 			end = tl.x + w/2
 		}
 	}
-	strokeLine(p, x0, y0, x1, y1, 1, col.Alpha(0.7), d.Style)
-	strokeLine(p, x0, y1, x1, y0, 1, col.Alpha(0.7), d.Style)
-	strokeBox(p, box, w, col, d.Style)
+	if d.Diagonals.on(true) {
+		strokeLine(p, x0, y0, x1, y1, 1, col.Alpha(0.7), d.Style)
+		strokeLine(p, x0, y1, x1, y0, 1, col.Alpha(0.7), d.Style)
+	}
+	switch {
+	case priceOn && timeOn:
+		strokeBox(p, box, w, col, d.Style)
+	case priceOn:
+		strokeLine(p, box.X, box.Y, box.X+box.W, box.Y, w, col, d.Style)
+		strokeLine(p, box.X, box.Y+box.H, box.X+box.W, box.Y+box.H, w, col, d.Style)
+	case timeOn:
+		strokeLine(p, box.X, box.Y, box.X, box.Y+box.H, w, col, d.Style)
+		strokeLine(p, box.X+box.W, box.Y, box.X+box.W, box.Y+box.H, w, col, d.Style)
+	}
 }
 
 // pathHead draws the arrowhead at a path's last point, pointing on from

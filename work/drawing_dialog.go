@@ -399,6 +399,7 @@ func (a *application) fibSettings(t *ui.Theme, k palette, d *drawing, key func(s
 	if d.Kind == "gann_box" {
 		a.triCheck(key("价格水平"), "价格水平（横线和价格）", &d.PriceLevels, true)
 		a.triCheck(key("时间水平"), "时间水平（竖线和时间）", &d.TimeLevels, true)
+		a.triCheck(key("对角线"), "对角线", &d.Diagonals, true)
 	}
 	section(t, "档位")
 	id := d.ID
