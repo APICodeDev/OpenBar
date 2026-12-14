@@ -110,6 +110,11 @@ func (c *Client) binanceRecentSymbols(ctx context.Context, base string, open []O
 	if c.cfg.Market == Perpetual {
 		path = "/fapi/v1/userTrades"
 	}
+	// Both myTrades (spot) and userTrades (futures) require a symbol: Binance
+	// rejects the account-wide call with -1102. Older code swallowed that and
+	// relied only on open orders, so an account with a filled order but no live
+	// order showed "no orders". Fall back to positions (futures) and non-zero
+	// balances (spot) to derive the markets this account actually touched.
 	if v, e := c.request(ctx, "GET", path, values("limit", "100"), nil, ""); e == nil {
 		if rs, e := queryRows(v); e == nil {
 			for _, r := range rs {
@@ -119,6 +124,32 @@ func (c *Client) binanceRecentSymbols(ctx context.Context, base string, open []O
 				}
 				if t, old := str(r, "time"), latest[sym]; old == "" || t > old {
 					latest[sym] = t
+				}
+			}
+		}
+	}
+	if c.cfg.Market == Perpetual {
+		if ps, e := c.binancePositions(ctx, ""); e == nil {
+			for _, p := range ps {
+				if p.Symbol != "" {
+					if _, ok := latest[p.Symbol]; !ok {
+						latest[p.Symbol] = ""
+					}
+				}
+			}
+		}
+	} else if bs, e := c.binanceBalances(ctx); e == nil {
+		for _, b := range bs {
+			if b.Asset == "" || !number(b.Total) || !nonzero(b.Total) {
+				continue
+			}
+			if b.Asset == "USDT" || b.Asset == "USDC" || b.Asset == "BUSD" {
+				continue
+			}
+			for _, quote := range []string{"USDT", "USDC"} {
+				sym := b.Asset + quote
+				if _, ok := latest[sym]; !ok {
+					latest[sym] = ""
 				}
 			}
 		}

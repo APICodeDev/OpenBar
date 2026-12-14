@@ -181,6 +181,13 @@ func baseLotStep(ex Exchange, market Market, symbol string) (float64, bool) {
 	if market == Perpetual && sp.Contracts {
 		return sp.Step * sp.Face, true
 	}
+	// The lot book for Gate/OKX stores the perpetual's contract step (1 on
+	// Gate), but their spot markets accept fractional base coins. Reusing the
+	// contract step rounds a quote-budget buy to a whole coin (150000 USDT at
+	// 60000 -> 2 BTC instead of 2.5, or below-minimum on smaller budgets).
+	if market == Spot && sp.Contracts {
+		return 1e-8, true
+	}
 	return sp.Step, true
 }
 
@@ -206,6 +213,20 @@ func BaseAmount(ex Exchange, market Market, symbol, wire string) string {
 	return qty
 }
 
+// perpetualUsesContracts reports whether an exchange sizes its perpetual
+// orders in contract counts rather than base coins. Gate and OKX do; sending
+// a base-coin amount to them without a known face value would wire the base
+// count as contract count and multiply the position by 1/Face (10x on Gate's
+// ADA_USDT, 1e7x on PEPE).
+func perpetualUsesContracts(ex Exchange) bool {
+	for _, sp := range lotSpecs[ex] {
+		if sp.Contracts {
+			return true
+		}
+	}
+	return false
+}
+
 // WireAmount converts a base-coin size from the exchange-API panel into the
 // quantity the venue expects. Base-unit venues keep base coins; Gate and OKX
 // perpetuals are rounded down to a whole contract lot.
@@ -217,6 +238,12 @@ func WireAmount(ex Exchange, market Market, symbol, base string) (string, error)
 	}
 	sp, ok := OrderSpec(ex, symbol)
 	if !ok {
+		// A contract-count perpetual without a verified face value must be
+		// rejected: the base-coin number cannot be safely wired as a contract
+		// count. Base-unit venues can still use the entered decimal as-is.
+		if market == Perpetual && perpetualUsesContracts(ex) {
+			return "", ErrNoSpec
+		}
 		return s, nil
 	}
 	if market == Perpetual && sp.Contracts {

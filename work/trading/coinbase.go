@@ -221,12 +221,12 @@ func (c *Client) coinbaseBalances(ctx context.Context) ([]Balance, error) {
 
 func (c *Client) coinbaseOrders(ctx context.Context, symbol string, history bool) ([]Order, error) {
 	// Coinbase's documented list-orders endpoint serves both open and closed
-	// orders. The old /orders/active call and the "symbol" query parameter
-	// were not the documented shape, and live rows came back with the wrong
-	// field types. Use product_id + order_status on /orders/historical/batch.
+	// orders. The parameter is product_ids (plural) per the Advanced Trade
+	// docs; product_id is ignored. Filter the response as well, since the
+	// venue may return other products in the batch.
 	q := values("limit", "100")
 	if symbol != "" {
-		q.Set("product_id", symbol)
+		q.Set("product_ids", symbol)
 	}
 	if !history {
 		q.Set("order_status", "OPEN")
@@ -248,7 +248,11 @@ func (c *Client) coinbaseOrders(ctx context.Context, symbol string, history bool
 		var o coinbaseOrder
 		b, _ := json.Marshal(r)
 		_ = json.Unmarshal(b, &o)
-		out = append(out, cbOrder(o))
+		order := cbOrder(o)
+		if symbol != "" && !strings.EqualFold(order.Symbol, symbol) {
+			continue
+		}
+		out = append(out, order)
 	}
 	return out, nil
 }
