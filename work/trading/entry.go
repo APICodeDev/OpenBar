@@ -97,7 +97,7 @@ func (c *Client) PlaceEntry(ctx context.Context, r OrderRequest, stopLoss, takeP
 // Coinbase International) rewrites the entry into a trigger order.
 func exchangeAttachesEntryProtection(x Exchange) bool {
 	switch x {
-	case OKX, Bitget, Bybit, Gate:
+	case OKX, Bitget, Bybit:
 		return true
 	}
 	return false

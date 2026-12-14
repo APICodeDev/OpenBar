@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -21,7 +22,9 @@ func TestGateProtectWireFormat(t *testing.T) {
 		"POST /api/v4/futures/usdt/price_orders": func(r *http.Request) (int, string) {
 			capturedPath = r.URL.Path
 			b, _ := io.ReadAll(r.Body)
-			if e := json.Unmarshal(b, &captured); e != nil {
+			dec := json.NewDecoder(strings.NewReader(string(b)))
+			dec.UseNumber()
+			if e := dec.Decode(&captured); e != nil {
 				t.Fatalf("body json: %v", e)
 			}
 			return 200, `{"id":"33"}`
@@ -42,6 +45,12 @@ func TestGateProtectWireFormat(t *testing.T) {
 	}
 	if str(initial, "contract") != "BTC_USDT" || str(initial, "tif") != "ioc" || str(initial, "price") != "0" {
 		t.Fatalf("initial fields wrong: %+v", initial)
+	}
+	// Closing a long is a sell, so the reduce-only stop must carry a negative
+	// size. A positive size would be a buy and reduce_only would cancel it on
+	// trigger, leaving the long unprotected.
+	if size := str(initial, "size"); !strings.HasPrefix(size, "-") {
+		t.Fatalf("long stop size = %q, want negative (sell to close)", size)
 	}
 	if _, hasClose := initial["close"]; hasClose {
 		t.Fatal("close=true must not be sent (rejected on hedge accounts); use signed size")
@@ -88,7 +97,7 @@ func TestGateOrderHistoryFields(t *testing.T) {
 		t.Fatalf("regular order = %+v", o)
 	}
 	sl := orders[1]
-	if sl.Symbol != "BTCUSDT" || sl.Side != "buy" || sl.Amount != "1" || sl.TriggerPrice != "23432" || !sl.Algo || sl.Type != "trigger" || !sl.ReduceOnly {
+	if sl.Symbol != "BTCUSDT" || sl.Side != "buy" || sl.Amount != "1" || sl.TriggerPrice != "23432" || !sl.Algo || sl.Type != "stop_loss" || !sl.ReduceOnly {
 		t.Fatalf("price order = %+v", sl)
 	}
 	if sl.ClientID != "sl1" || sl.Filled != "0" || sl.Status != "cancelled" {

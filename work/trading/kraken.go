@@ -79,7 +79,7 @@ func krakenOriginalClientID(id string) string {
 	return "ob" + fmt.Sprintf("%024x", n)
 }
 
-func (c *Client) krakenRequest(ctx context.Context, path string, q url.Values) (any, error) {
+func (c *Client) krakenRequest(ctx context.Context, path string, q url.Values, write bool) (any, error) {
 	q = cloneValues(q)
 	nonce := strconv.FormatInt(c.now().UnixNano(), 10)
 	q.Set("nonce", nonce)
@@ -107,11 +107,19 @@ func (c *Client) krakenRequest(ctx context.Context, path string, q url.Values) (
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, e := c.http.Do(r)
 	if e != nil {
+		// The request may already have reached the venue. A write must not be
+		// reported as a failure or the user may retry and double-order.
+		if write {
+			return nil, &UnknownOutcome{ClientID: krakenOriginalClientID(q.Get("cl_ord_id"))}
+		}
 		return nil, fmt.Errorf("Kraken request failed: %v", e)
 	}
 	defer resp.Body.Close()
 	b, e := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024+1))
 	if e != nil || len(b) > 8*1024*1024 {
+		if write {
+			return nil, &UnknownOutcome{ClientID: krakenOriginalClientID(q.Get("cl_ord_id"))}
+		}
 		return nil, errors.New("Invalid Kraken response")
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
@@ -127,8 +135,15 @@ func (c *Client) krakenRequest(ctx context.Context, path string, q url.Values) (
 				msg += s + "; "
 			}
 		}
-		if resp.StatusCode >= 500 || strings.Contains(msg, "EGeneral:Invalid arguments") {
-			return nil, &UnknownOutcome{ClientID: krakenOriginalClientID(q.Get("cl_ord_id"))}
+		// Only a server-side/transport failure leaves the write outcome unknown.
+		// EGeneral:Invalid arguments is an explicit venue rejection: the order
+		// was not placed, so reporting "unknown" makes the user reconcile a
+		// trade that never happened. Match client.go's classification.
+		if resp.StatusCode >= 500 {
+			if write {
+				return nil, &UnknownOutcome{ClientID: krakenOriginalClientID(q.Get("cl_ord_id"))}
+			}
+			return nil, &APIError{Exchange: Kraken, Code: strconv.Itoa(resp.StatusCode), Message: c.redact(msg)}
 		}
 		return nil, &APIError{Exchange: Kraken, Code: strconv.Itoa(resp.StatusCode), Message: c.redact(msg)}
 	}
@@ -152,7 +167,7 @@ func krakenFree(v any) string {
 }
 
 func (c *Client) krakenBalances(ctx context.Context) ([]Balance, error) {
-	v, e := c.krakenRequest(ctx, "/0/private/Balance", values())
+	v, e := c.krakenRequest(ctx, "/0/private/Balance", values(), false)
 	if e != nil {
 		return nil, e
 	}
@@ -241,7 +256,7 @@ func (c *Client) krakenOrders(ctx context.Context, symbol string, history bool) 
 	if history {
 		path = "/0/private/ClosedOrders"
 	}
-	v, e := c.krakenRequest(ctx, path, values())
+	v, e := c.krakenRequest(ctx, path, values(), false)
 	if e != nil {
 		return nil, e
 	}
@@ -311,7 +326,7 @@ func (c *Client) krakenPlace(ctx context.Context, r OrderRequest) (Order, error)
 	if r.QuantityUnit == "quote" {
 		return Order{}, errors.New("Kraken does not support quote-denominated market buys in this adapter")
 	}
-	v, e := c.krakenRequest(ctx, "/0/private/AddOrder", q)
+	v, e := c.krakenRequest(ctx, "/0/private/AddOrder", q, true)
 	if e != nil {
 		return Order{}, e
 	}
@@ -334,7 +349,7 @@ func (c *Client) krakenCancel(ctx context.Context, o Order) error {
 	if o.ID == "" {
 		return errors.New("Kraken cancel requires an order ID")
 	}
-	_, e := c.krakenRequest(ctx, "/0/private/CancelOrder", values("txid", o.ID))
+	_, e := c.krakenRequest(ctx, "/0/private/CancelOrder", values("txid", o.ID), true)
 	return e
 }
 
