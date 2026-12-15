@@ -68,6 +68,7 @@ func (a *application) groupOf(kind string) (toolGroup, bool) {
 const (
 	toolsW    = 52  // the column of tools on the left
 	toolBtn   = 38  // a button in it, the column whole in the window as it first opens
+	toolIcon  = 24  // its icon, drawn fine
 	undoLimit = 100 // steps back the drawings remember
 )
 
@@ -742,7 +743,7 @@ func toolButton(t *ui.Theme, k palette, key, tip string, icon *ui.SVG, on bool) 
 		b.Style(s.Hover(s.Background(k.hover)))
 	}
 	return b.Children(func() {
-		ui.Icon(fine(icon)).Style(s.Width(24), s.Height(24), s.TextColor(col))
+		ui.Icon(fine(icon)).Style(s.Width(toolIcon), s.Height(toolIcon), s.TextColor(col))
 	})
 }
 
@@ -820,7 +821,17 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 			}).Style(s.Width(76), s.MinWidth(76)).Tooltip(lang.T(tip)) // Select keeps 140 at least otherwise
 		case "range":
 		case "long", "short":
-			ratio := modelValue(a, func() string { return ratioText(d) })
+			// Readers outlive the bar until it rebuilds: deleting the drawing
+			// publishes while d still points at its old place in the list.
+			cl, did := a.cell, d.ID
+			ratio := modelValue(a, func() (text string) {
+				a.on(cl, func() {
+					if cur := a.drawingByID(did); cur != nil {
+						text = ratioText(cur)
+					}
+				})
+				return
+			})
 			ui.Text(ratio.Get).Style(s.FontSize(12), s.TextColor(t.Text), s.FontWeight(600), s.Margin(0, 6))
 			// The account and the risk size the position the box reads out.
 			for _, f := range []numField{

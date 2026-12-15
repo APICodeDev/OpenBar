@@ -740,10 +740,31 @@ func TestRealQuickStopsAndChartPresets(t *testing.T) {
 	if !found["预设止损"] || !found["预设止盈"] {
 		t.Fatalf("preset chart lines = %v", found)
 	}
-	// Once a position exists the real protection orders own the lines.
-	s.Positions = []trading.Position{{Symbol: "BTCUSDT", Side: "long", Amount: "0.001", EntryPrice: "80000"}}
+	// A position on another symbol must not hide this chart's presets: the
+	// account-wide position list now includes every market.
+	s.Positions = []trading.Position{{Symbol: "ETHUSDT", Side: "long", Amount: "1", EntryPrice: "3000"}}
+	if got := realPresetLevels(s); len(got) != 2 {
+		t.Fatalf("presets hidden by another symbol's position = %+v", got)
+	}
+	// Once this symbol has a position the real protection orders own the lines.
+	s.Positions = append(s.Positions, trading.Position{Symbol: "BTCUSDT", Side: "long", Amount: "0.001", EntryPrice: "80000"})
 	if got := realPresetLevels(s); len(got) != 0 {
 		t.Fatalf("presets with a position = %+v", got)
+	}
+}
+
+// The positions report lists every symbol. Closing a row must use that
+// position's own symbol, not the chart the toolbar happens to show.
+func TestReportCloseUsesReportedPositionSymbol(t *testing.T) {
+	a, _ := armedAuto(t)
+	s := &a.realTrade
+	p := trading.Position{Symbol: "ETHUSDT", Side: "long", Amount: "2", EntryPrice: "3000"}
+	a.reviewRealPositionUI("close", p)
+	if s.Pending == nil || s.Pending.Position.Symbol != "ETHUSDT" {
+		t.Fatalf("pending close lost the reported symbol: %+v", s.Pending)
+	}
+	if s.Pending.Identity != s.identity {
+		t.Fatalf("pending close changed its account identity: %+v", s.Pending.Identity)
 	}
 }
 

@@ -314,7 +314,7 @@ func (a *application) intradayDialog(t *ui.Theme, k palette) {
 				}
 				dialogHeader(t, k, title, "关闭分时", a.closeIntraday)
 				ui.Spans(d.summary(k)).Style(mygostyle.SingleLine(true), mygostyle.Padding(0, 24, 10, 24))
-				box := ui.Box().Key("intraday-chart").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Margin(0, 16, 0, 16))
+				box := ui.Box().Key("intraday-chart").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Margin(0, 16, 0, 16)).Label(lang.T("分时图"))
 				var hx, hy float32
 				box.OnPointerMove(func(x, y float32) { hx, hy = x, y; box.Repaint() }).OnScroll(a.intradayWheel).Draw(func(p *ui.Painter, r ui.Rect) { d.draw(p, r, k, loc, hx, hy, p.Hovered()) })
 				days, waiting, none, failed, err := d.shown()

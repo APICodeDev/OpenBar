@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -38,7 +39,7 @@ func TestUSListIsKept(t *testing.T) {
 		a := testApp()
 		a.spawn = func(f func()) { f() }
 		a.icons.dir = dir
-		a.usFetch = func(context.Context) ([]byte, error) {
+		a.us.fetch = func(context.Context) ([]byte, error) {
 			fetches++
 			if fail {
 				return nil, errors.New("no answer")
@@ -49,10 +50,10 @@ func TestUSListIsKept(t *testing.T) {
 	}
 	a := app(false)
 	gen := a.searchGen
-	a.loadUS()
+	a.loadStocks()
 	file := filepath.Join(dir, "us-symbols.txt")
-	if _, err := os.Stat(file); err != nil || fetches != 1 || len(a.usList) < 1200 || a.searchGen == gen {
-		t.Fatalf("first run: %d fetches, %d stocks, %v", fetches, len(a.usList), err)
+	if _, err := os.Stat(file); err != nil || fetches != 1 || len(a.us.list) < 1200 || a.searchGen == gen {
+		t.Fatalf("first run: %d fetches, %d stocks, %v", fetches, len(a.us.list), err)
 	}
 	if hits := a.findings("nvda", 5); len(hits) != 2 || hits[0].Symbol != "US:NVDA" || hits[1].Symbol != "US:NVDL" {
 		t.Fatalf("nvda: %v", hits)
@@ -61,22 +62,22 @@ func TestUSListIsKept(t *testing.T) {
 		t.Fatalf("names: %q %q", a.after("US:NVDA"), a.after("US:NVDL"))
 	}
 	b := app(true)
-	b.loadUS()
-	if fetches != 1 || len(b.usList) != len(a.usList) {
-		t.Fatalf("kept list: %d fetches, %d stocks", fetches, len(b.usList))
+	b.loadStocks()
+	if fetches != 1 || len(b.us.list) != len(a.us.list) {
+		t.Fatalf("kept list: %d fetches, %d stocks", fetches, len(b.us.list))
 	}
 	old := time.Now().Add(-8 * 24 * time.Hour)
 	os.Chtimes(file, old, old)
 	c := app(true)
-	c.loadUS()
-	if fetches != 2 || len(c.usList) != len(a.usList) {
-		t.Fatalf("a week old, Nasdaq silent: %d fetches, %d stocks", fetches, len(c.usList))
+	c.loadStocks()
+	if fetches != 2 || len(c.us.list) != len(a.us.list) {
+		t.Fatalf("a week old, Nasdaq silent: %d fetches, %d stocks", fetches, len(c.us.list))
 	}
 	os.Remove(file)
 	d := app(true)
-	d.loadUS()
-	d.loadUS() // not again so soon
-	if fetches != 3 || d.usList != nil || d.usFailed.IsZero() {
+	d.loadStocks()
+	d.loadStocks() // not again so soon
+	if fetches != 3 || d.us.list != nil || d.us.failed.IsZero() {
 		t.Fatalf("no list: %d fetches", fetches)
 	}
 	if hits := d.findings("英伟达", 5); len(hits) != 1 || hits[0].Symbol != "US:NVDA" {
@@ -84,6 +85,40 @@ func TestUSListIsKept(t *testing.T) {
 	}
 	if &d.findings("nv", 50)[0] != &d.findings("nv", 50)[0] {
 		t.Fatal("searched again for the same query")
+	}
+}
+
+// The NSE's list is kept as Nasdaq's, and the search finds India's shares
+// by code and by name, with the NSE's indices, and names them after.
+func TestNSEListSearch(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE\n")
+	for i := range 1200 {
+		fmt.Fprintf(&b, "Z%c%c%c,Made Up %d Limited,EQ,06-OCT-2008,5,1,INE144J01027,5\n", 'A'+i/676%26, 'A'+i/26%26, 'A'+i%26, i)
+	}
+	b.WriteString("RELIANCE,Reliance Industries Limited,EQ,29-NOV-1995,10,1,INE002A01018,10\n")
+	b.WriteString("M&M,Mahindra & Mahindra Limited,EQ,08-NOV-1995,5,1,INE101A01026,5\n")
+	dir := t.TempDir()
+	a := testApp()
+	a.spawn = func(f func()) { f() }
+	a.icons.dir = dir
+	a.us.failed = time.Now()
+	a.nse.fetch = func(context.Context) ([]byte, error) { return []byte(b.String()), nil }
+	a.loadStocks()
+	if _, err := os.Stat(filepath.Join(dir, "nse-symbols.csv")); err != nil || len(a.nse.list) != 1202 {
+		t.Fatalf("%d shares, %v", len(a.nse.list), err)
+	}
+	for q, want := range map[string]string{"reliance": "NSE:RELIANCE", "relia": "NSE:RELIANCE", "M&M": "NSE:M&M", "mahindra": "NSE:M&M"} {
+		if hits := a.findings(q, 5); len(hits) == 0 || hits[0].Symbol != want {
+			t.Errorf("%s: %v", q, hits)
+		}
+	}
+	if hits := a.findings("nifty", 5); !slices.ContainsFunc(hits, func(t market.Ticker) bool { return t.Symbol == "NSE:NIFTY" }) ||
+		!slices.ContainsFunc(hits, func(t market.Ticker) bool { return t.Symbol == "NSE:BANKNIFTY" }) {
+		t.Errorf("nifty: %v", hits)
+	}
+	if got := a.after("NSE:RELIANCE"); got != " Reliance Industries Limited" {
+		t.Errorf("RELIANCE reads %q", got)
 	}
 }
 
@@ -105,8 +140,8 @@ func TestSearchShowsAtOnce(t *testing.T) {
 	a := testApp()
 	a.yahoo = market.Yahoo{HTTP: srv.Client(), Base: srv.URL}
 	a.spawn = func(f func()) { f() }
-	a.usFetch = func(context.Context) ([]byte, error) { return usList(1200), nil }
-	a.loadUS()
+	a.us.fetch = func(context.Context) ([]byte, error) { return usList(1200), nil }
+	a.loadStocks()
 	a.spawn = func(f func()) { go f() }
 	a.post = func(f func()) { queue <- f }
 	tt := newTester(a, true)

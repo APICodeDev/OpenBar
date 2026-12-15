@@ -376,14 +376,18 @@ func (m *Machine) Polylines() []Polyline {
 	return out
 }
 
-// sweep drops, as a bar ends, the arrays, the points and the objects of
-// the script's own types that no var reaches: that it holds, or that what
-// it reaches holds, in an array or a field.
+// sweep drops arrays, points and instances that no var reaches, directly
+// or through an array or a field. Historical bars collect after enough
+// allocations; the last bar always collects, recording deletions for rollback.
 func (m *Machine) sweep() {
-	if len(m.arrs.byID) == 0 && len(m.obj.points.byID) == 0 && len(m.obj.udts.byID) == 0 {
+	allocated := len(m.arrs.byID) + len(m.obj.points.byID) + len(m.obj.udts.byID)
+	if allocated == 0 {
 		return
 	}
 	r := &m.marks
+	if m.i < m.n-1 && allocated < r.nextSweep {
+		return
+	}
 	if r.m == nil {
 		r.m = m
 		r.arrs = map[int]uint64{}
@@ -418,6 +422,8 @@ func (m *Machine) sweep() {
 			delete(m.obj.udts.byID, id)
 		}
 	}
+	live := len(m.arrs.byID) + len(m.obj.points.byID) + len(m.obj.udts.byID)
+	r.nextSweep = live + max(64, live/2)
 }
 
 // reach marks, by id, the arrays and the objects a sweep has reached.
@@ -425,12 +431,12 @@ type reach struct {
 	m          *Machine
 	epoch      uint64
 	arrs, objs map[int]uint64
+	nextSweep  int
 }
 
-// arr marks the array v and what it holds. One reached twice is gone
-// through twice: an array holds no arrays, and objs ends a loop.
+// arr marks the array v and what it holds once per sweep.
 func (r *reach) arr(v float64) {
-	if math.IsNaN(v) {
+	if math.IsNaN(v) || r.arrs[int(v)] == r.epoch {
 		return
 	}
 	id := int(v)

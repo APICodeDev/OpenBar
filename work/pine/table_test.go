@@ -2,6 +2,7 @@ package pine
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -169,6 +170,37 @@ func TestRuntimeAndLogCompileErrors(t *testing.T) {
 		_, err := Compile("//@version=6\nindicator(\"t\")\n" + src + "\nplot(close)\n")
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", src, err)
+		}
+	}
+}
+
+// str.format's {0,number,style} and str.tostring's format write a number by
+// a pattern or a named style, as the cells of #93 ask; {0} stays as it was.
+func TestNumberPatterns(t *testing.T) {
+	cases := []struct{ expr, want string }{
+		{`str.format("{0,number,#.#}%", 12.345)`, "12.3%"},
+		{`str.format("{0,number,#}b", 7.6)`, "8b"},
+		{`str.format("{0,number,#.#}K", 1234.56 / 1000)`, "1.2K"},
+		{`str.format("RSI: {0, number, #.##}", 0.427)`, "RSI: 0.43"},
+		{`str.format("{0,number,#,###.00%}", 174.9389)`, "17,493.89%"},
+		{`str.format("{0,number,$#,##0.00}", 1234.5)`, "$1,234.50"},
+		{`str.format("{0,number,000.00}", -68.97)`, "-068.97"},
+		{`str.format("{0,number,#.##}", -0.001)`, "0"},
+		{`str.format("{0,number,integer} {0,number,percent} {0,number}", 1234.5678)`, "1,235 123,457% 1,234.568"},
+		{`str.format("{0} {1} {2} {x}", "AAPL", 1.5, 2)`, "AAPL 1.5 2 {x}"},
+		{`str.tostring(85.68, format.percent) + " " + str.tostring(0.99609, format.percent)`, "85.68% 1.00%"},
+		{`str.tostring(85679, format.volume) + " " + str.tostring(-14002.323, format.volume) + " " + str.tostring(512, format.volume)`, "85.679K -14.002K 512"},
+		{`str.tostring(1712.585, "0.0") + " " + str.tostring(1.98, "#") + " " + str.tostring(1391428.6, "#,###")`, "1712.6 2 1,391,429"},
+	}
+	src := "//@version=6\nindicator(\"n\")\nvar table tb = table.new(position.top_left, 1, " + strconv.Itoa(len(cases)) + ")\nif barstate.islast\n"
+	for i, c := range cases {
+		src += "    tb.cell(0, " + strconv.Itoa(i) + ", " + c.expr + ")\n"
+	}
+	_, m := run(t, src+"plot(close)\n", closes(1, 2, 3))
+	tb := m.Tables()[0]
+	for i, c := range cases {
+		if got := tb.Cell(0, i).Text; got != c.want {
+			t.Errorf("%s = %q, want %q", c.expr, got, c.want)
 		}
 	}
 }

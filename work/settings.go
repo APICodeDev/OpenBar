@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -143,6 +144,13 @@ type settings struct {
 	// RealTagsHidden hides the chart's live order/PnL pills while keeping
 	// their price lines. The zero value keeps them visible for old settings.
 	RealTagsHidden bool `json:",omitempty"`
+	// RealStopPresets holds the toolbar's entry stop/target levels per venue
+	// and symbol, so switching charts never borrows another market's prices.
+	RealStopPresets map[string]realStopPreset `json:",omitempty"`
+
+	// RealSizePresets holds the toolbar's order size (mode, fixed amount and
+	// percent) per venue and symbol, keeping quantities isolated by market.
+	RealSizePresets map[string]realSizePreset `json:",omitempty"`
 
 	// AutoTrade mirrors a strategy chart's signals onto the connected live
 	// API account. See strategy_live.go. The webhook is this machine's alone.
@@ -189,6 +197,7 @@ type notifySettings struct {
 // start placing real orders on its own after a restart.
 type autoTradeSettings struct {
 	IndID      int64   `json:",omitempty"` // the strategy's chart indicator id
+	AccountID  string  `json:",omitempty"` // saved API profile used by auto runs; blank follows the toolbar only at arm time
 	SizeMode   string  `json:",omitempty"` // "percent" or "fixed"
 	SizePct    float64 `json:",omitempty"` // fraction of equity, 0..1
 	Amount     string  `json:",omitempty"` // fixed base quantity
@@ -196,10 +205,36 @@ type autoTradeSettings struct {
 	AllowShort bool    `json:",omitempty"` // mirror short entries too; off unless the user turns it on
 	MaxOrders  int     `json:",omitempty"` // per session, 0 for unlimited
 
-	// SignalHook posts a TradingView-style JSON alert when the armed
-	// strategy produces a signal on a newly closed bar. The URL stays local.
+	// SignalHook posts a TradingView-style alert when the armed strategy
+	// produces a signal on a newly closed bar. The URL and message stay local.
 	SignalHook    bool   `json:",omitempty"`
 	SignalWebhook string `json:",omitempty"`
+	SignalMessage string `json:",omitempty"` // message template, {{placeholders}} filled on send
+
+	// Runs keeps the manager's bindings across a restart. The armed flag,
+	// account credentials, per-run parameters and poll cursors are not stored:
+	// a restored run is always stopped until the user arms it again.
+	Runs []autoRunState `json:",omitempty"`
+}
+
+// autoRunState is the durable binding of an autoTradeRuntime. The armed flag,
+// credentials, per-run parameters and transient poll state are deliberately
+// absent: a restart never re-arms a run, and the user must arm it again with
+// the account and settings they want at that time.
+type autoRunState struct {
+	RunID       string           `json:",omitempty"` // stable binding id for in-flight callbacks
+	Key         string           `json:",omitempty"`
+	IndID       int64            `json:",omitempty"`
+	Symbol      string           `json:",omitempty"`
+	Interval    string           `json:",omitempty"`
+	Strategy    string           `json:",omitempty"`
+	Native      string           `json:",omitempty"`
+	Orders      int              `json:",omitempty"`
+	LastAt      time.Time        `json:",omitzero"`
+	LastMessage string           `json:",omitempty"`
+	Primary     bool             `json:",omitempty"`
+	AccountID   string           `json:",omitempty"` // selected API account; blank runs migrate to the default account
+	Edit        *autoRunSettings `json:",omitempty"` // per-run settings for the next arm; credentials are never stored
 }
 
 // chartSettings are a chart's: its market, its bars, its indicators and its comparisons.
@@ -257,6 +292,7 @@ func defaultSettings() settings {
 		ReplayBarY:   1,
 		AutoTrade: autoTradeSettings{
 			SizeMode: "percent", SizePct: 0.5,
+			SignalMessage: defaultSignalMessage,
 		},
 	}
 }
@@ -347,6 +383,9 @@ func parseSettings(data []byte) settings {
 	}
 	if s.LocalAPIPort != 0 && (s.LocalAPIPort < 1 || s.LocalAPIPort > 65535) {
 		s.LocalAPIPort = defaultLocalAPIPort
+	}
+	if strings.TrimSpace(s.AutoTrade.SignalMessage) == "" {
+		s.AutoTrade.SignalMessage = defaultSignalMessage
 	}
 	s.Paper.Acct.fix()
 	fixKept(&s)
