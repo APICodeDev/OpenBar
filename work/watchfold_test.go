@@ -2,15 +2,15 @@ package main
 
 import "testing"
 
-// The button in the middle of the watchlist's edge folds it away to a strip,
-// the charts taking the room, and the strip's button brings it back as it was.
+// The button at the right of the watchlist's bar folds it away to a strip,
+// the charts taking the room, and the strip's button at its top brings it
+// back as it was.
 func TestWatchFold(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, true)
-	// The button is on the column's edge, half over the chart, in the middle.
-	edge := float32(1320 - watchW)
-	if r, ok := tt.Find("折叠自选列表"); !ok || r.X+r.W/2 < edge-2 || r.X+r.W/2 > edge+2 {
-		t.Fatalf("the button is at %v, not on the edge %v", r, edge)
+	bar, _ := tt.Find("打开品种搜索")
+	if r, ok := tt.Find("折叠自选列表"); !ok || r.X <= bar.X || r.X+r.W < 1320-16 || r.Y != bar.Y {
+		t.Fatalf("the button is at %v, not at the right of the bar, whose search is at %v", r, bar)
 	}
 	w := a.set.Chart.WatchW
 	before := a.plotW
@@ -20,6 +20,9 @@ func TestWatchFold(t *testing.T) {
 	}
 	if a.plotW <= before {
 		t.Fatalf("the chart is %v wide, was %v", a.plotW, before)
+	}
+	if r, ok := tt.Find("打开自选列表"); !ok || r.Y > bar.Y+bar.H {
+		t.Fatalf("the strip's button is at %v, not at its top", r)
 	}
 	click(t, tt, "打开自选列表")
 	if a.set.Chart.WatchFolded || a.set.Chart.WatchW != w {

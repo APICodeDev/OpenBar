@@ -54,6 +54,9 @@ func TestLoadSettingsKeepsNewDefaults(t *testing.T) {
 	if s.Chart.Type != "line" || s.Chart.Up.or(mygostyle.Color{}) != mygostyle.Hex("#ff0000") || s.Chart.Volume || !s.Chart.Body || s.Chart.TextSize != defaultStyle().TextSize {
 		t.Fatalf("partial file: %+v", s.Chart)
 	}
+	if s.AutoTrade.SignalMessage != defaultSignalMessage {
+		t.Fatalf("old file missing signal message default: %q", s.AutoTrade.SignalMessage)
+	}
 }
 
 func openSettings(t *testing.T, tt *ui.Tester, page string) {
@@ -713,5 +716,27 @@ func TestSettingsPagesGroupTheirSettings(t *testing.T) {
 			}
 		}
 		click(t, tt, "取消")
+	}
+}
+
+// Cancelling the settings dialog must also roll back the signal message
+// template; leaving it edited while the toggle and URL are restored would
+// send an unexpected payload on the next signal.
+func TestCancelRestoresSignalMessage(t *testing.T) {
+	a := testApp()
+	original := defaultSignalMessage
+	a.set.AutoTrade.SignalMessage = original
+	a.set.AutoTrade.SignalHook = true
+	a.set.AutoTrade.SignalWebhook = "https://hook.invalid/original"
+	a.openSettings()
+	a.set.AutoTrade.SignalMessage = `{"contracts":"{{strategy.order.contracts}}"}`
+	a.set.AutoTrade.SignalHook = false
+	a.set.AutoTrade.SignalWebhook = "https://hook.invalid/changed"
+	a.closeSettings(false)
+	if a.set.AutoTrade.SignalMessage != original {
+		t.Fatalf("message not restored: %q", a.set.AutoTrade.SignalMessage)
+	}
+	if !a.set.AutoTrade.SignalHook || a.set.AutoTrade.SignalWebhook != "https://hook.invalid/original" {
+		t.Fatalf("hook toggle/url not restored: %v %q", a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook)
 	}
 }

@@ -154,6 +154,57 @@ func TestSingleIndicatorSettingsFit(t *testing.T) {
 	}
 }
 
+// A parameter's description hides until the pointer rests on its circled-!
+// icon, as TradingView's: the tip text is never laid out as a row of its own.
+// A check box alone on its line and inputs sharing a line show theirs too.
+func TestIndicatorParamTipShowsOnHoverOnly(t *testing.T) {
+	period := pnum("周期", 5, 1, 100, 1)
+	period.tip = "周期是均线计算所用的 K 线根数"
+	show := paramDef{name: "显示均线", def: 1, kind: paramBool, tip: "关掉就不画均线"}
+	lo := pnum("下限", 1, 0, 100, 1)
+	lo.inline = "range"
+	hi := pnum("上限", 9, 0, 100, 1)
+	hi.inline, hi.tip = "range", "区间的上限"
+	kind := indKind{
+		key: "test-tip", short: "Tip", name: "Tip",
+		plots:  []plotDef{line("Last Plot", "#2962ff")},
+		params: []paramDef{period, show, lo, hi},
+		calc:   calcMA,
+	}
+	original := indKinds
+	indKinds = append(indKinds, kind)
+	t.Cleanup(func() { indKinds = original })
+
+	a := withIndicators(kind.key)
+	tt := newTester(a, true)
+	tt.Resize(1320, 820)
+	a.openIndicator(a.indicators[0].ID)
+	tt.Frame()
+	tt.Frame()
+
+	for _, pd := range []paramDef{period, show, hi} {
+		if _, ok := tt.Find(pd.tip); ok {
+			t.Fatalf("%s: tip is shown before hover: %v", pd.name, tt.Texts())
+		}
+		icon := findBounds(t, tt, lang.F("%s 说明", pd.name))
+		tt.MoveTo(testPoint(icon.X+icon.W/2, icon.Y+icon.H/2))
+		tt.Frame()
+		tt.Advance(700 * time.Millisecond)
+		tt.Frame()
+		if _, ok := tt.Find(pd.tip); !ok {
+			t.Fatalf("%s: hover did not show the tip %q: %v", pd.name, pd.tip, tt.Texts())
+		}
+		tt.MoveTo(testPoint(1, 1))
+		tt.Frame()
+		tt.Advance(700 * time.Millisecond)
+		tt.Frame()
+	}
+	if _, ok := tt.Find(lang.F("%s 说明", lo.name)); ok {
+		t.Fatalf("an input without a tooltip has a tip icon")
+	}
+	shot(t, tt, "indicator-param-tip-hover")
+}
+
 // The search finds kinds by their Chinese names too.
 func TestSearchKinds(t *testing.T) {
 	all := "MA EMA BOLL MACD RSI KDJ VOL AMO VPVR OI LIQ LIQMAP CVD VolZ SVWAP BigTrades OBI Absorb SpotPerp Heatmap WMA HMA VWMA VWAP KC DC Ichimoku SAR SuperTrend DMI Aroon Pivots HL StochRSI CCI WR ROC TRIX BIAS ATR OBV MFI CMF EMA Cross ST Strategy Trend Follow SMC Patterns Chan LinReg RSI Div"
@@ -625,5 +676,136 @@ func TestIndicatorsDialogPages(t *testing.T) {
 	click(t, tt, "我的脚本")
 	if _, ok := tt.Find(lang.T("新建指标")); !ok || shown("MACD") {
 		t.Fatal("我的脚本 has not the script buttons, or lists the built-in kinds")
+	}
+}
+
+// A line's style is set in the settings, kept, and drawn: dashes leave gaps
+// along the line where a solid one runs on, dots more of them. A plot drawn
+// as circles has no line to style.
+func TestIndicatorLineStyle(t *testing.T) {
+	a, dir := customApp(t)
+	write(t, filepath.Join(dir, "flat.pine"), `//@version=6
+indicator("Flat")
+plot(1, "Flat", color=#00ff00, linewidth=2)
+plot(close, "Dots", color=#ff0000, style=plot.style_circles)
+`)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, true)
+	k, _ := kindOf("pine:flat")
+	a.addIndicator(k)
+	ind := findInd(a, "pine:flat")
+	tt := newTester(a, true)
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	tt.Frame()
+	// gaps counts the breaks in the green line across the middle of the plot.
+	gaps := func() int {
+		t.Helper()
+		tt.Frame()
+		m := a.mapper()
+		_, panes := a.layout(a.boxH - timeH)
+		pv := a.paneView(ind.ID)
+		_, y := win(a, 0, panes[0].y+pv.shown.y(1, pv.ax))
+		x0, _ := win(a, m.w*0.2, 0)
+		x1, _ := win(a, m.w*0.8, 0)
+		img := tt.Image()
+		n, was := 0, true
+		for x := int(x0); x <= int(x1); x++ {
+			c := img.RGBAAt(x, int(y))
+			on := c.G > 150 && c.R < 80
+			if was && !on {
+				n++
+			}
+			was = on
+		}
+		return n
+	}
+	if n := gaps(); n != 0 {
+		t.Fatalf("a solid line has %d gaps", n)
+	}
+	a.openIndicator(ind.ID)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find(lang.F("%s线型", "Dots")); ok {
+		t.Fatal("a plot of circles has a line style")
+	}
+	click(t, tt, lang.F("%s线型", "Flat"))
+	click(t, tt, lang.T("虚线"))
+	click(t, tt, lang.T("确认"))
+	ind = findInd(a, "pine:flat")
+	if !slices.Equal(ind.Styles, []int{lineDashed, lineSolid}) {
+		t.Fatalf("styles %v", ind.Styles)
+	}
+	dashed := gaps()
+	if dashed < 10 {
+		t.Fatalf("a dashed line has %d gaps", dashed)
+	}
+	shot(t, tt, "indicator-line-dashed")
+	ind.Styles[0] = lineDotted
+	a.cell.repaintData()
+	if dotted := gaps(); dotted <= dashed {
+		t.Fatalf("dotted %d gaps, dashed %d", dotted, dashed)
+	}
+	ind.Styles = []int{lineSolid, 7}
+	ind.fix()
+	if ind.Styles != nil {
+		t.Fatalf("solid or unknown styles kept: %v", ind.Styles)
+	}
+}
+
+// The price axis fits the candles and the overlays, unless set to scale the
+// candles alone (TradingView's "Scale price chart only"), or an overlay is
+// set to keep out of it, which leaves the others in.
+func TestAutoScaleLeavesOverlaysOut(t *testing.T) {
+	a, dir := customApp(t)
+	write(t, filepath.Join(dir, "far.pine"), `//@version=6
+indicator("Far", overlay=true)
+plot(close * 1.5, "Far")
+`)
+	write(t, filepath.Join(dir, "near.pine"), `//@version=6
+indicator("Near", overlay=true)
+plot(close * 1.1, "Near")
+`)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, true)
+	for _, key := range []string{"pine:far", "pine:near"} {
+		k, _ := kindOf(key)
+		a.addIndicator(k)
+	}
+	tt := newTester(a, true)
+	tt.Frame()
+	tt.Frame()
+	bars, _ := a.displayBars()
+	from, to := a.view.span(a.plotW, len(bars))
+	_, high := priceRange(bars[from : to+1])
+	top := func() float64 {
+		t.Helper()
+		a.cell.repaintData()
+		tt.Frame()
+		return a.shown.hi / high
+	}
+	if r := top(); r < 1.45 {
+		t.Fatalf("the axis does not take in Far: top %.3f of the highest", r)
+	}
+	tt.RightClickAt(testPoint(chartLeft(a)+320, chartTop(a)+260))
+	choose(t, tt, lang.T("仅缩放 K 线"))
+	if !a.set.Chart.PriceOnly {
+		t.Fatal("the menu did not set 仅缩放 K 线")
+	}
+	if r := top(); r > 1.05 {
+		t.Fatalf("scaling the candles alone: top %.3f of the highest", r)
+	}
+	a.set.Chart.PriceOnly = false
+	far := findInd(a, "pine:far")
+	a.openIndicator(far.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, lang.T("参与价格轴自动缩放"))
+	click(t, tt, lang.T("确认"))
+	if !findInd(a, "pine:far").NoScale || findInd(a, "pine:near").NoScale {
+		t.Fatal("the setting did not keep Far alone out of the scale")
+	}
+	if r := top(); r < 1.08 || r > 1.2 {
+		t.Fatalf("Far out, Near in: top %.3f of the highest", r)
 	}
 }

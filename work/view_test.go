@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image/png"
 	"math"
 	"math/rand/v2"
@@ -56,7 +57,8 @@ func testAppFrom(set settings) *application {
 	a.yahoo.HTTP = offlineHTTP
 	a.east.HTTP = offlineHTTP
 	a.webhookHTTP = offlineHTTP
-	a.usFetch = func(context.Context) ([]byte, error) { return nil, errors.New("offline test") }
+	a.us.fetch = func(context.Context) ([]byte, error) { return nil, errors.New("offline test") }
+	a.nse.fetch = a.us.fetch
 	a.spawn = func(func()) {}
 	a.set.DrawTools = true // the tests draw from the column, which starts folded away
 	a.open("BTCUSDT", "1h")
@@ -195,6 +197,21 @@ func TestWheelZoomsAroundThePointer(t *testing.T) {
 	tt.Frame()
 	if a.view.spacing != spacing {
 		t.Fatal("the wheel over the price axis zoomed")
+	}
+}
+
+func TestChartPinchPriceAxis(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	before, shown := a.view, a.shown
+	y := a.plotH * 0.4
+	tt.Pinch(testPoint(chartLeft(a)+a.plotW+30, chartTop(a)+y), 2)
+	tt.Frame()
+	if a.view != before || !a.scale.manual || math.Abs((a.scale.hi-a.scale.lo)/(shown.hi-shown.lo)-0.5) > 1e-6 {
+		t.Fatalf("pinch on price axis: view %+v, scale %+v from %+v", a.view, a.scale, shown)
+	}
+	if got, want := a.scale.at(y, a.axis), shown.at(y, a.axis); math.Abs(got-want) > 1e-6*math.Abs(want) {
+		t.Fatalf("price under the pointer moved from %v to %v", want, got)
 	}
 }
 
@@ -499,6 +516,37 @@ func TestWheelGlides(t *testing.T) {
 	}
 }
 
+func TestChartPinch(t *testing.T) {
+	a := layoutApp("2h", [2]string{"BTCUSDT", "1h"})
+	a.set.Sync.Time = false
+	tt := newTester(a, true)
+	one, two := a.cells[0], a.cells[1]
+	x, n := two.plotW*0.3, len(two.bars)
+	at := two.view.index(x, two.plotW, n)
+	pinch := func(scale float32) {
+		t.Helper()
+		want := two.view.spacing * scale
+		tt.Pinch(testPoint(two.bounds.X+x, two.bounds.Y+200), scale)
+		tt.Frame()
+		if two.glide.moving() || !near(two.view.spacing, want) {
+			t.Errorf("pinch by %g: spacing %g, want %g at once without glide", scale, two.view.spacing, want)
+		}
+		if got := two.view.index(x, two.plotW, n); !near(got, at) {
+			t.Errorf("pinch by %g: bar under fingers moved from %g to %g", scale, at, got)
+		}
+	}
+	before := one.view
+	pinch(1.5)
+	if one.view != before {
+		t.Errorf("time sync off: first chart moved from %+v to %+v", before, one.view)
+	}
+	a.set.Sync.Time = true
+	pinch(0.8)
+	if one.view != two.view {
+		t.Errorf("time sync on: first chart at %+v, want %+v", one.view, two.view)
+	}
+}
+
 // A glide stops where it is when the chart is taken in hand, when another
 // interval shows, or when its view moves under it.
 func TestWheelGlideStops(t *testing.T) {
@@ -533,6 +581,10 @@ func TestWheelGlideStops(t *testing.T) {
 	start()
 	a.view.pan(25) // as the sync or a reset moves it
 	held("moved")
+
+	start()
+	tt.Pinch(testPoint(x, y), 1.1)
+	held("pinched")
 
 	start()
 	pickInterval(t, tt, "4小时")
@@ -752,5 +804,17 @@ func TestChartPointerRetainedBudget(t *testing.T) {
 	}
 	if u, w, e := tt.Untracked(), tt.OwnedWrites(), tt.StaticEffects(); len(u)+len(w)+len(e) > 0 {
 		t.Errorf("untracked %v; owned writes %v; static effects %v", u, w, e)
+	}
+}
+
+// An exchange's throttle reads out on the chart as OpenBar resting, in the
+// language shown, however the feed wrapped it (#82).
+func TestThrottleReadsOut(t *testing.T) {
+	err := fmt.Errorf("bybit klines: %w", &market.StatusError{Code: 429, Text: "10006 Too many visits!"})
+	if got, want := errText(err), lang.T(market.ErrThrottled.Error()); got != want {
+		t.Fatalf("errText = %q, want %q", got, want)
+	}
+	if got := errText(&market.StatusError{Code: 404, Text: "404 Not Found"}); got != "404 Not Found" {
+		t.Fatalf("a 404 reads %q", got)
 	}
 }

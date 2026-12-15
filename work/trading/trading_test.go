@@ -119,11 +119,6 @@ func TestPrivateBalancesAndSignatures(t *testing.T) {
 			if e != nil || len(bs) != 1 || bs[0].Asset != tc.asset || bs[0].Free != tc.free || bs[0].Total != tc.total {
 				t.Fatalf("balances=%+v err=%v", bs, e)
 			}
-			if tc.ex == Bitget && tc.market == Perpetual {
-				if bs[0].CrossOpen != "106.5" || bs[0].IsoOpen != "72.25" {
-					t.Fatalf("open margin = cross %q / isolated %q, want 106.5 / 72.25", bs[0].CrossOpen, bs[0].IsoOpen)
-				}
-			}
 		})
 	}
 }
@@ -609,28 +604,5 @@ func TestPositionsWithoutSymbolQueryAll(t *testing.T) {
 	ps, err := c.Positions(context.Background(), "")
 	if err != nil || len(ps) != 1 {
 		t.Fatalf("Bitget UTA all positions = %+v, err=%v", ps, err)
-	}
-}
-
-// Spot and venues without a separate figure keep reporting the wallet amount;
-// the open-margin fields must only be set for contract accounts that actually
-// returned them.
-func TestBalanceOpenMarginOnlyForPerpetual(t *testing.T) {
-	for _, ex := range []Exchange{Binance, OKX, Bitget} {
-		var c *Client
-		c = wireClient(t, ex, Spot, func(r *http.Request) (*http.Response, error) {
-			signed(t, c, r)
-			if ex == Bitget {
-				return wireResponse(envelope(ex, `[{"coin":"USDT","available":"80","frozen":"1","locked":"1","crossedMaxAvailable":"999","isolatedMaxAvailable":"999"}]`)), nil
-			}
-			if ex == OKX {
-				return wireResponse(envelope(ex, `[{"details":[{"ccy":"USDT","availBal":"80","cashBal":"81","frozenBal":"1"}]}]`)), nil
-			}
-			return wireResponse(`{"balances":[{"asset":"USDT","free":"80","locked":"1"}]}`), nil
-		})
-		bs, e := c.Balances(context.Background())
-		if e != nil || len(bs) != 1 || bs[0].CrossOpen != "" || bs[0].IsoOpen != "" {
-			t.Fatalf("%s spot open margin = %q / %q, want empty (err %v)", ex, bs[0].CrossOpen, bs[0].IsoOpen, e)
-		}
 	}
 }

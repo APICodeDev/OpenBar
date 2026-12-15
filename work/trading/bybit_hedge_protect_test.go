@@ -9,16 +9,19 @@ import (
 )
 
 // A hedge-mode account with no open position must still open: Bybit rejects
-// positionIdx=0 for hedge accounts. /v5/account/info omits positionMode on
-// standard accounts, so the adapter reads positionIdx from the raw list rows.
+// positionIdx=0 for hedge accounts. The fake follows the docs: asked by
+// symbol, position/list returns the idx 1 and 2 rows even when flat; asked
+// by settleCoin alone, it lists only positions larger than zero.
 func TestBybitHedgeNoPositionStillUsesIdx(t *testing.T) {
 	var posIdx string
 	routes := map[string]func(*http.Request) (int, string){
 		"GET /v5/account/info": func(*http.Request) (int, string) {
 			return 200, `{"retCode":0,"result":{"accountType":"UNIFIED"}}` // no positionMode
 		},
-		"GET /v5/position/list": func(*http.Request) (int, string) {
-			// Hedge account: idx 1/2 rows even with zero size.
+		"GET /v5/position/list": func(r *http.Request) (int, string) {
+			if r.URL.Query().Get("symbol") != "BTCUSDT" {
+				return 200, `{"retCode":0,"result":{"list":[]}}`
+			}
 			return 200, `{"retCode":0,"result":{"list":[{"symbol":"BTCUSDT","side":"Buy","size":"0","positionIdx":1},{"symbol":"BTCUSDT","side":"Sell","size":"0","positionIdx":2}]}}`
 		},
 		"POST /v5/order/create": func(r *http.Request) (int, string) {
@@ -45,18 +48,23 @@ func TestBybitHedgeNoPositionStillUsesIdx(t *testing.T) {
 // conditions as Stop; all must be recognised as protective orders with a
 // canonical type so ReplaceProtection can find and replace them.
 func TestBybitProtectionTypes(t *testing.T) {
-	cases := []struct{ wire, wantType string }{
-		{"StopLoss", "stop_loss"},
-		{"TakeProfit", "take_profit"},
-		{"Stop", "stop_loss"},
+	// Protect places both exits as Stop orders; triggerDirection (1 rise,
+	// 2 fall) and the close side tell a take-profit from a stop-loss.
+	cases := []struct{ wire, side, direction, wantType string }{
+		{"StopLoss", "Sell", "2", "stop_loss"},
+		{"TakeProfit", "Sell", "1", "take_profit"},
+		{"Stop", "Sell", "2", "stop_loss"},
+		{"Stop", "Sell", "1", "take_profit"},
+		{"Stop", "Buy", "1", "stop_loss"},
+		{"Stop", "Buy", "2", "take_profit"},
 	}
 	for _, c := range cases {
 		o := bybitOrder(map[string]any{
-			"orderId": "o1", "symbol": "BTCUSDT", "side": "Sell",
-			"qty": "0.01", "stopOrderType": c.wire, "triggerPrice": "55000",
+			"orderId": "o1", "symbol": "BTCUSDT", "side": c.side, "reduceOnly": true,
+			"qty": "0.01", "stopOrderType": c.wire, "triggerPrice": "55000", "triggerDirection": json.Number(c.direction),
 		})
 		if !o.Algo || o.Type != c.wantType {
-			t.Errorf("stopOrderType %q: Algo=%v Type=%q, want Algo=true Type=%q", c.wire, o.Algo, o.Type, c.wantType)
+			t.Errorf("%s %s direction %s: Algo=%v Type=%q, want Algo=true Type=%q", c.side, c.wire, c.direction, o.Algo, o.Type, c.wantType)
 		}
 		if !isProtectionType(o.Type) {
 			t.Errorf("type %q not recognised as protective", o.Type)

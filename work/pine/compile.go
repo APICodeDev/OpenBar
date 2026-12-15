@@ -36,6 +36,7 @@ type cx struct {
 	refs     []ref // what a tuple's numbers refer to, by place
 	tok      token
 	hist     func(m *Machine, k int) float64 // the value k bars back, for x[k], when it has one of its own
+	past     bool                            // a fixed positive history offset, independent of the current bar
 
 	konst       bool // known as it compiles: kv or ks
 	kv          float64
@@ -1103,6 +1104,7 @@ func (c *compiler) index(x *indexX, sc *scope) (cx, error) {
 		return hist(m, int(k))
 	})
 	out.ref = base.ref
+	out.past = off.konst && off.kv >= 1 && !math.IsInf(off.kv, 0)
 	return out, nil
 }
 
@@ -1341,10 +1343,7 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 		switch x.fn {
 		case "library":
 			return cx{}, errAt(x.t, "这是%s脚本，OpenBar 只跑指标和策略", lang.T("库"))
-		case "max_bars_back", "plotcandle", "plotbar":
-			if x.fn == "plotcandle" || x.fn == "plotbar" {
-				c.warn(x.t, "OpenBar 还不画 %s，会被跳过", x.fn)
-			}
+		case "max_bars_back":
 			return cx{k: kVoid}, nil
 		}
 		return cx{}, errAt(x.t, "OpenBar 不认识函数 %s", x.fn)

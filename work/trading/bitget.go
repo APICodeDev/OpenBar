@@ -32,13 +32,6 @@ func (c *Client) bitgetBalances(ctx context.Context) ([]Balance, error) {
 			b.Asset = str(r, "marginCoin")
 			b.Total = str(r, "accountEquity")
 			b.Locked = str(r, "locked")
-			// Bitget separates the wallet's available amount ("available")
-			// from the balance actually usable to open positions:
-			// crossedMaxAvailable (cross) / isolatedMaxAvailable (isolated).
-			// Keep both so sizing can pick the one matching the run's margin
-			// mode instead of trading on the wallet-style "available".
-			b.CrossOpen = str(r, "crossedMaxAvailable")
-			b.IsoOpen = str(r, "isolatedMaxAvailable")
 		}
 		if b.Asset == "" || !number(b.Free) || !number(b.Total) {
 			return nil, errors.New("Invalid exchange balance row")

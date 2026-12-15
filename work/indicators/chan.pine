@@ -85,10 +85,14 @@ if showFx and fxType != 0
 // 3. 笔：顶底分型交替，相隔够远才成笔；同向出现更高的顶或更低的底时，笔延伸过去。
 // 一笔从这段的最高点走到最低点：上一个端点和这个分型之间，合并后的 K 线有更低的
 // 低点（向下笔）或更高的高点，这个分型就还不能成笔。midH、midL 是这之间的最高、最低。
-// 笔破坏：分型越过了最后一笔的起点、又不够成新笔时，最后一笔作废，前一笔延伸到这个
-// 分型。作废只退一笔，biFixed 之前的端点已经被线段和中枢用过，不再动。
+// 笔破坏：分型越过了最后一笔的起点、又不够成新笔时先记下（kP），最后一笔还算数；
+// 要是没等它成笔，最后一笔就要延伸过它，这时最后一笔才作废，前一笔延伸到它，
+// 从它重新起笔。作废只退一笔，biFixed 之前的端点已经被线段和中枢用过，不再动。
 var float midH = na
 var float midL = na
+var float kP = na
+var int kB = na
+var int kM = na
 var array<int> bT = array.new<int>()
 var array<float> bP = array.new<float>()
 var array<int> bB = array.new<int>()
@@ -109,12 +113,40 @@ if fxType != 0
         lp = bP.last()
         further = fxType == 1 ? fxPrice > lp : fxPrice < lp
         if fxType == bT.last()
-            if further
+            if further and not na(kP) and n >= 2 and n - 2 > biFixed and (fxType == 1 ? kP < bP.get(n - 2) : kP > bP.get(n - 2)) and (n == 2 or (fxType == 1 ? lp <= bP.get(n - 3) : lp >= bP.get(n - 3)))
+                bT.pop()
+                bP.pop()
+                bB.pop()
+                bM.pop()
+                bP.set(n - 2, kP)
+                bB.set(n - 2, kB)
+                bM.set(n - 2, kM)
+                if showBi
+                    bL.pop().delete()
+                    if n > 2
+                        bL.last().set_xy2(kB, kP)
+                // 没有比 kP 更极端的，也没有比这个分型更极端的：它们在 kP 之后才会成分型。
+                if fxM - kM >= biGap
+                    if showBi
+                        bL.push(line.new(kB, kP, fxBar, fxPrice, color = biColor, width = 1))
+                    bT.push(fxType)
+                    bP.push(fxPrice)
+                    bB.push(fxBar)
+                    bM.push(fxM)
+                    biNew := true
+                    biUp := fxType == 1
+                    biFixed := n - 3
+                else
+                    midH := fxType == 1 ? fxPrice : kP
+                    midL := fxType == 1 ? kP : fxPrice
+                kP := na
+            else if further
                 bP.set(n - 1, fxPrice)
                 bB.set(n - 1, fxBar)
                 bM.set(n - 1, fxM)
                 if showBi and n > 1
                     bL.last().set_xy2(fxBar, fxPrice)
+                kP := na
         else if further and fxM - bM.last() >= biGap and (na(midH) or (fxType == 1 ? midH <= fxPrice and midL >= lp : midL >= fxPrice and midH <= lp))
             if showBi
                 bL.push(line.new(bB.last(), lp, fxBar, fxPrice, color = biColor, width = 1))
@@ -125,18 +157,11 @@ if fxType != 0
             biNew := true
             biUp := fxType == 1
             biFixed := n - 2
-        else if n >= 2 and n - 2 > biFixed and (fxType == 1 ? fxPrice > bP.get(n - 2) : fxPrice < bP.get(n - 2)) and (n == 2 or (fxType == 1 ? lp >= bP.get(n - 3) : lp <= bP.get(n - 3)))
-            bT.pop()
-            bP.pop()
-            bB.pop()
-            bM.pop()
-            bP.set(n - 2, fxPrice)
-            bB.set(n - 2, fxBar)
-            bM.set(n - 2, fxM)
-            if showBi
-                bL.pop().delete()
-                if n > 2
-                    bL.last().set_xy2(fxBar, fxPrice)
+            kP := na
+        else if n >= 2 and (fxType == 1 ? fxPrice > bP.get(n - 2) : fxPrice < bP.get(n - 2)) and (na(kP) or (fxType == 1 ? fxPrice > kP : fxPrice < kP))
+            kP := fxPrice
+            kB := fxBar
+            kM := fxM
 
 if shifted and bP.size() > 0
     if bM.last() == mCount - 1
