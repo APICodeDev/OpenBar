@@ -89,6 +89,41 @@ func TestAddIndicatorsFromTheList(t *testing.T) {
 	}
 }
 
+// A custom kind already on the chart shows "已添加 N", delete and edit in
+// its last column at once. That column must fit all three: the edit button
+// must not spill past the row and cover the pane column beside it.
+func TestCustomKindEditButtonDoesNotOverlap(t *testing.T) {
+	beforeCustoms := customs
+	customs = map[string]*indKind{}
+	t.Cleanup(func() { customs = beforeCustoms })
+	kind := &indKind{
+		key: "pine:overlap", short: "Overlap", name: "Overlap", category: "自定义",
+		custom: "overlap.pine",
+		plots:  []plotDef{line("Last Plot", "#2962ff")},
+		params: []paramDef{pnum("周期", 5, 1, 100, 1)}, calc: calcMA,
+	}
+	customs[kind.key] = kind
+
+	a := withIndicators(kind.key)
+	tt := newTester(a, true)
+	click(t, tt, "指标")
+	click(t, tt, lang.T(indPageMine))
+	tt.Frame()
+	tt.Frame()
+	row := findBounds(t, tt, lang.F("添加 %s", kind.short))
+	for _, label := range []string{
+		lang.F("已添加 %d", 1),
+		lang.F("删除 %s", kind.short),
+		lang.F("编辑 %s", kind.short),
+	} {
+		b := findBounds(t, tt, label)
+		if !containsBounds(row, b) {
+			t.Errorf("%q at %v overflows its row %v", label, b, row)
+		}
+	}
+	shot(t, tt, "custom-kind-edit-fits")
+}
+
 func TestIndicatorSearchArrowSelection(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, true)
