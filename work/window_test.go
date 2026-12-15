@@ -54,6 +54,29 @@ func TestDrawToolsFoldAway(t *testing.T) {
 	}
 }
 
+// The » at the window's bottom left tracks the column: it shows only while
+// the column is folded, so folding again always leaves a way back out.
+func TestDrawToolsToggleComesBack(t *testing.T) {
+	a := testApp()
+	a.set.DrawTools = false
+	tt := newTester(a, false)
+	if _, ok := tt.Find("画图工具栏：展开"); !ok {
+		t.Fatal("folded: the » to unfold is missing")
+	}
+	click(t, tt, "画图工具栏：展开")
+	if _, ok := tt.Find("画图工具栏：展开"); ok {
+		t.Fatal("unfolded: the » lingers on the ranges' row")
+	}
+	click(t, tt, "画图工具栏：收起")
+	if _, ok := tt.Find("画图工具栏：展开"); !ok {
+		t.Fatal("folded again: the » to unfold is missing")
+	}
+	click(t, tt, "画图工具栏：展开")
+	if !a.set.DrawTools {
+		t.Fatal("the » did not unfold the column")
+	}
+}
+
 // The watchlist goes right of the charts, under them or nowhere, as the
 // button in the title bar picks: under them it spans the charts' width in
 // columns, its top edge dragged higher, and hidden, the button brings it back.
