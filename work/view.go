@@ -1170,6 +1170,11 @@ func (a *application) chartMenu(m *ui.Menu, price float64) {
 		a.publishUI()
 		a.cell.repaintData()
 	})
+	m.Item(lang.T("仅缩放 K 线")).ID("price-only").Checked(st.PriceOnly).OnClick(func() {
+		st.PriceOnly = !st.PriceOnly
+		a.save()
+		a.cell.repaintData()
+	})
 	for _, o := range scaleModes {
 		m.Item(lang.F("%s坐标", lang.T(o.label))).ID("scale-" + o.key).Checked(st.Scale == o.key).OnClick(func() {
 			st.Scale = o.key

@@ -759,7 +759,9 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	sc := a.scale
 	if !sc.manual {
 		sc.lo, sc.hi = priceRange(bars[from : to+1])
-		sc.lo, sc.hi = a.overlayRange(from, to, sc.lo, sc.hi, ax.log)
+		if !st.PriceOnly {
+			sc.lo, sc.hi = a.overlayRange(from, to, sc.lo, sc.hi, ax.log)
+		}
 		sc.lo, sc.hi = compareRange(cmps, from, to, sc.lo, sc.hi, ax.log)
 		sc.lo, sc.hi = a.intradayScale(bars, from, to, sc.lo, sc.hi)
 	}

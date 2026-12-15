@@ -216,6 +216,8 @@ var en = map[string]string{
 	"最大化这个图表":       "Maximize this chart",
 	"还原布局":          "Restore layout",
 	"自动缩放价格":        "Auto-scale prices",
+	"仅缩放 K 线":       "Scale price chart only",
+	"参与价格轴自动缩放":     "Fit the price axis to it too",
 	"%s坐标":          "%s scale",
 	"撤销画线":          "Undo drawing",
 	"重做画线":          "Redo drawing",

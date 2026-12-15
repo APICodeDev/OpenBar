@@ -1089,6 +1089,12 @@ func (a *application) indicatorStyleSection(t *ui.Theme, k palette, kind *indKin
 			}
 		})
 	}
+	if (!kind.pane || sc != nil && sc.ForceOverlay) && kind.key != "vpvr" {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Align(mygostyle.Center)).Children(func() {
+			scaled := ui.NewSignal(!ind.NoScale)
+			ui.Checkbox(scaled, lang.T("参与价格轴自动缩放")).OnChange(func() { ind.NoScale = !scaled.Peek(); a.cell.repaintData() }).Key("ind-" + id + "-scale")
+		})
+	}
 	for j, pl := range kind.plots {
 		if pl.hidden {
 			continue

@@ -293,10 +293,11 @@ func (a *application) overlays(fn func(ind *indicator, k *indKind, s *series)) {
 }
 
 // overlayRange widens lo and hi to the values of the overlays drawn on bar
-// from to bar to, but those a log scale cannot show.
+// from to bar to, but those a log scale cannot show and those set to keep
+// out of the scale.
 func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (float64, float64) {
 	a.overlays(func(ind *indicator, k *indKind, s *series) {
-		if k.key == "vpvr" {
+		if k.key == "vpvr" || ind.NoScale {
 			return
 		}
 		if k.script != nil {

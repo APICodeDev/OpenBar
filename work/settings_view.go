@@ -446,6 +446,7 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
 	section(t, "价格坐标")
 	row("坐标模式", func() { a.dropdown("坐标模式", scaleModes, st.Scale, func(v string) { st.Scale = v }) })
+	a.checkRow(&st.PriceOnly, "仅缩放 K 线", nil)
 	row("自动和对数按钮", func() {
 		a.dropdown("自动和对数按钮", buttonModes, st.Buttons, func(v string) { st.Buttons = v })
 	})

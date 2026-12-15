@@ -752,3 +752,60 @@ plot(close, "Dots", color=#ff0000, style=plot.style_circles)
 		t.Fatalf("solid or unknown styles kept: %v", ind.Styles)
 	}
 }
+
+// The price axis fits the candles and the overlays, unless set to scale the
+// candles alone (TradingView's "Scale price chart only"), or an overlay is
+// set to keep out of it, which leaves the others in.
+func TestAutoScaleLeavesOverlaysOut(t *testing.T) {
+	a, dir := customApp(t)
+	write(t, filepath.Join(dir, "far.pine"), `//@version=6
+indicator("Far", overlay=true)
+plot(close * 1.5, "Far")
+`)
+	write(t, filepath.Join(dir, "near.pine"), `//@version=6
+indicator("Near", overlay=true)
+plot(close * 1.1, "Near")
+`)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, true)
+	for _, key := range []string{"pine:far", "pine:near"} {
+		k, _ := kindOf(key)
+		a.addIndicator(k)
+	}
+	tt := newTester(a, true)
+	tt.Frame()
+	tt.Frame()
+	bars, _ := a.displayBars()
+	from, to := a.view.span(a.plotW, len(bars))
+	_, high := priceRange(bars[from : to+1])
+	top := func() float64 {
+		t.Helper()
+		a.cell.repaintData()
+		tt.Frame()
+		return a.shown.hi / high
+	}
+	if r := top(); r < 1.45 {
+		t.Fatalf("the axis does not take in Far: top %.3f of the highest", r)
+	}
+	tt.RightClickAt(testPoint(chartLeft(a)+320, chartTop(a)+260))
+	choose(t, tt, lang.T("仅缩放 K 线"))
+	if !a.set.Chart.PriceOnly {
+		t.Fatal("the menu did not set 仅缩放 K 线")
+	}
+	if r := top(); r > 1.05 {
+		t.Fatalf("scaling the candles alone: top %.3f of the highest", r)
+	}
+	a.set.Chart.PriceOnly = false
+	far := findInd(a, "pine:far")
+	a.openIndicator(far.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, lang.T("参与价格轴自动缩放"))
+	click(t, tt, lang.T("确认"))
+	if !findInd(a, "pine:far").NoScale || findInd(a, "pine:near").NoScale {
+		t.Fatal("the setting did not keep Far alone out of the scale")
+	}
+	if r := top(); r < 1.08 || r > 1.2 {
+		t.Fatalf("Far out, Near in: top %.3f of the highest", r)
+	}
+}
