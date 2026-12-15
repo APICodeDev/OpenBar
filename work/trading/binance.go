@@ -3,7 +3,9 @@ package trading
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
+	"sync"
 )
 
 func (c *Client) binanceBalances(ctx context.Context) ([]Balance, error) {
@@ -61,49 +63,172 @@ func binanceOrder(r map[string]any, algo bool) Order {
 	}
 	return o
 }
+
+// binanceFetchOrders reads one order endpoint. allOrders and allAlgoOrders
+// require a symbol; the open variants accept a blank one for every market.
+func (c *Client) binanceFetchOrders(ctx context.Context, base, name, symbol string, algo bool) ([]Order, error) {
+	history := strings.HasPrefix(name, "all")
+	q := values("limit", historyLimit(history))
+	if symbol != "" {
+		q.Set("symbol", symbol)
+	}
+	v, e := c.request(ctx, "GET", base+name, q, nil, "")
+	if e != nil {
+		return nil, e
+	}
+	rs, e := queryRows(v)
+	if e != nil {
+		return nil, e
+	}
+	var out []Order
+	for _, r := range rs {
+		if algo {
+			if str(r, "algoId") == "" || str(r, "symbol") == "" {
+				return nil, errors.New("Invalid exchange algo order row")
+			}
+		} else if str(r, "orderId") == "" || str(r, "symbol") == "" {
+			return nil, errors.New("Invalid exchange order row")
+		}
+		out = append(out, binanceOrder(r, algo))
+	}
+	return out, nil
+}
+
+// binanceRecentSymbols finds the markets worth asking allOrders for when the
+// order page's symbol filter is blank. Binance has no account-wide allOrders,
+// so we ask for the markets with open orders, positions or balances instead
+// of walking the entire exchangeInfo list.
+func (c *Client) binanceRecentSymbols(ctx context.Context, open []Order) []string {
+	type symbolTime struct{ symbol, time string }
+	latest := map[string]string{}
+	for _, o := range open {
+		if o.Symbol != "" {
+			latest[o.Symbol] = o.Time
+		}
+	}
+	// myTrades and userTrades need a symbol too (-1102 without one), so the
+	// markets come from what the account holds: positions on futures, non-zero
+	// balances on spot.
+	if c.cfg.Market == Perpetual {
+		if ps, e := c.binancePositions(ctx, ""); e == nil {
+			for _, p := range ps {
+				if p.Symbol != "" {
+					if _, ok := latest[p.Symbol]; !ok {
+						latest[p.Symbol] = ""
+					}
+				}
+			}
+		}
+	} else if bs, e := c.binanceBalances(ctx); e == nil {
+		for _, b := range bs {
+			if b.Asset == "" || !number(b.Total) || !nonzero(b.Total) {
+				continue
+			}
+			if b.Asset == "USDT" || b.Asset == "USDC" || b.Asset == "BUSD" {
+				continue
+			}
+			for _, quote := range []string{"USDT", "USDC"} {
+				sym := b.Asset + quote
+				if _, ok := latest[sym]; !ok {
+					latest[sym] = ""
+				}
+			}
+		}
+	}
+	list := make([]symbolTime, 0, len(latest))
+	for sym, t := range latest {
+		list = append(list, symbolTime{sym, t})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].time == list[j].time {
+			return list[i].symbol < list[j].symbol
+		}
+		return list[i].time > list[j].time
+	})
+	out := make([]string, 0, min(len(list), 16))
+	for _, v := range list {
+		out = append(out, v.symbol)
+		if len(out) == 16 {
+			break
+		}
+	}
+	return out
+}
+
 func (c *Client) binanceOrders(ctx context.Context, symbol string, history bool) ([]Order, error) {
 	base := "/api/v3/"
 	if c.cfg.Market == Perpetual {
 		base = "/fapi/v1/"
 	}
 	name := "openOrders"
-	if history {
+	if history && symbol != "" {
 		name = "allOrders"
 	}
-	v, e := c.request(ctx, "GET", base+name, values("symbol", symbol, "limit", historyLimit(history)), nil, "")
+	out, e := c.binanceFetchOrders(ctx, base, name, symbol, false)
 	if e != nil {
 		return nil, e
-	}
-	var out []Order
-	rs, e := queryRows(v)
-	if e != nil {
-		return nil, e
-	}
-	for _, r := range rs {
-		if str(r, "orderId") == "" || str(r, "symbol") == "" {
-			return nil, errors.New("Invalid exchange order row")
-		}
-		out = append(out, binanceOrder(r, false))
 	}
 	if c.cfg.Market == Perpetual {
-		name = "openAlgoOrders"
-		if history {
-			name = "allAlgoOrders"
+		algoName := "openAlgoOrders"
+		if history && symbol != "" {
+			algoName = "allAlgoOrders"
 		}
-		v, e = c.request(ctx, "GET", base+name, values("symbol", symbol, "limit", historyLimit(history)), nil, "")
+		more, e := c.binanceFetchOrders(ctx, base, algoName, symbol, true)
 		if e != nil {
 			return out, e
 		}
-		rs, e = queryRows(v)
-		if e != nil {
-			return out, e
+		out = append(out, more...)
+	}
+	if history && symbol == "" {
+		// A blank filter used to degrade to open orders only, so cancelled
+		// and filled orders looked like "no orders". Ask allOrders for the
+		// markets this account traded recently and merge them in.
+		symbols := c.binanceRecentSymbols(ctx, out)
+		// A blank filter can touch a dozen markets. Fetch them a few at a
+		// time: one request per symbol in a row makes the order page wait
+		// for the whole round trip of every market.
+		jobs := make(chan string)
+		results := make(chan []Order, len(symbols))
+		var wg sync.WaitGroup
+		for worker := 0; worker < min(6, len(symbols)); worker++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for used := range jobs {
+					var got []Order
+					if more, e := c.binanceFetchOrders(ctx, base, "allOrders", used, false); e == nil {
+						got = append(got, more...)
+					}
+					if c.cfg.Market == Perpetual {
+						if more, e := c.binanceFetchOrders(ctx, base, "allAlgoOrders", used, true); e == nil {
+							got = append(got, more...)
+						}
+					}
+					results <- got
+				}
+			}()
 		}
-		for _, r := range rs {
-			if str(r, "algoId") == "" || str(r, "symbol") == "" {
-				return out, errors.New("Invalid exchange algo order row")
+		for _, used := range symbols {
+			jobs <- used
+		}
+		close(jobs)
+		wg.Wait()
+		close(results)
+		for got := range results {
+			out = append(out, got...)
+		}
+		seen := map[string]bool{}
+		unique := out[:0]
+		for _, o := range out {
+			key := o.ID + "|" + o.ClientID
+			if key == "|" || seen[key] {
+				continue
 			}
-			out = append(out, binanceOrder(r, true))
+			seen[key] = true
+			unique = append(unique, o)
 		}
+		out = unique
+		sort.SliceStable(out, func(i, j int) bool { return out[i].Time > out[j].Time })
 	}
 	return out, nil
 }
@@ -115,7 +240,11 @@ func historyLimit(history bool) string {
 }
 
 func (c *Client) binancePositions(ctx context.Context, symbol string) ([]Position, error) {
-	v, e := c.request(ctx, "GET", "/fapi/v2/positionRisk", values("symbol", symbol), nil, "")
+	q := values()
+	if symbol != "" {
+		q.Set("symbol", symbol)
+	}
+	v, e := c.request(ctx, "GET", "/fapi/v2/positionRisk", q, nil, "")
 	if e != nil {
 		return nil, e
 	}
@@ -143,7 +272,7 @@ func (c *Client) binancePositions(ctx context.Context, symbol string) ([]Positio
 		if ps != "long" && ps != "short" && ps != "net" {
 			return nil, errors.New("Unsupported Binance position mode")
 		}
-		out = append(out, Position{Symbol: str(r, "symbol"), Side: side, Amount: abs(a), EntryPrice: str(r, "entryPrice"), MarkPrice: str(r, "markPrice"), UnrealizedPnL: str(r, "unRealizedProfit"), MarginMode: str(r, "marginType"), PositionSide: ps, Leverage: firstText(r, "leverage")})
+		out = append(out, Position{Symbol: str(r, "symbol"), Side: side, Amount: abs(a), EntryPrice: str(r, "entryPrice"), MarkPrice: str(r, "markPrice"), UnrealizedPnL: str(r, "unRealizedProfit"), MarginMode: str(r, "marginType"), PositionSide: ps, Leverage: firstText(r, "leverage"), LiquidationPrice: str(r, "liquidationPrice")})
 	}
 	return out, nil
 }

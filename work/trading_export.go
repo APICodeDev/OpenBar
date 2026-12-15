@@ -178,6 +178,61 @@ func paperTradeSheets(sim *paperAccount, symbol string, live bool, st paperStats
 	return []xlsxSheet{summary, trades, orders, pos, curve}
 }
 
+// exportExchangeAPIOrdersExcel saves the orders currently shown on the
+// exchange API page's Orders tab. It uses the same realized-PnL pairing as the
+// table, so the exported figures match what the user sees on screen.
+func (a *application) exportExchangeAPIOrdersExcel() {
+	s := &a.trading
+	if !s.OrderDone || len(s.Orders) == 0 {
+		a.notify(lang.T("没有可导出的订单"), "")
+		return
+	}
+	label := tradingProfileLabel(s.Config)
+	st := computeRealStats(s.Config.Exchange, s.Orders, 0, 0)
+	name := fmt.Sprintf("exchange-orders-%s-%s.xlsx", label, time.Now().Format("20060102-150405"))
+	data, err := buildXLSX(exchangeAPIOrderSheets(s.Orders, st.PnLByOrder, label))
+	if err != nil {
+		a.notify(lang.F("Excel 没导出上：%s", err), "")
+		return
+	}
+	switch path, err := a.saveXLSX(name, data); {
+	case err != nil:
+		a.notify(lang.F("Excel 没导出上：%s", err), "")
+	case path != "":
+		a.notify(lang.F("已导出 Excel：%s", path), "")
+	}
+}
+
+// exchangeAPIOrderSheets mirrors the Orders table: one row per displayed
+// order, with the order and client IDs in their own columns and the amount
+// columns written as numbers Excel can sum. A missing PnL stays blank.
+func exchangeAPIOrderSheets(orders []trading.Order, pnl map[string]float64, profile string) []xlsxSheet {
+	rows := [][]any{{lang.T("时间"), lang.T("品种"), lang.T("订单 ID"), lang.T("Client ID"),
+		lang.T("方向"), lang.T("类型"), lang.T("数量"), lang.T("已成交"),
+		lang.T("价格"), lang.T("均价"), lang.T("触发价"), lang.T("状态"), lang.T("盈亏"),
+		lang.T("持仓方向"), lang.T("止盈"), lang.T("止损")}}
+	for _, o := range orders {
+		var gain any = ""
+		if v, ok := pnl[o.ID]; ok && v != 0 {
+			gain = v
+		}
+		kind := tradeWord(o.Type)
+		if o.Algo {
+			kind = lang.T("条件订单")
+		}
+		rows = append(rows, []any{
+			trading.OrderTimeText(o.Time), o.Symbol, o.ID, o.ClientID,
+			tradeWord(o.Side), kind, xlsxNumber(o.Amount), xlsxNumber(o.Filled),
+			xlsxNumber(trading.DisplayPrice(o)), xlsxNumber(o.AvgPrice), xlsxNumber(o.TriggerPrice), o.Status, gain,
+			o.PositionSide, xlsxNumber(o.TakeProfit), xlsxNumber(o.StopLoss),
+		})
+	}
+	return []xlsxSheet{{Name: lang.T("订单记录"), Rows: rows}, {Name: lang.T("查询信息"), Rows: [][]any{
+		{lang.T("账户"), profile},
+		{lang.T("导出时间"), time.Now().Format("2006-01-02 15:04:05")},
+	}}}
+}
+
 // sortRealOrdersForExport returns the account's order history newest first,
 // leaving the caller's slice untouched. Unparseable timestamps go last.
 func sortRealOrdersForExport(orders []trading.Order) []trading.Order {

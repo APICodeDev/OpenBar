@@ -34,6 +34,8 @@ func (c *Client) AccountLeverages(ctx context.Context, symbol string) ([]Leverag
 		return c.binanceLeverages(ctx, symbol)
 	case OKX:
 		return c.okxLeverages(ctx, symbol)
+	case Bybit:
+		return c.bybitLeverages(ctx, symbol)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaLeverages(ctx, symbol)

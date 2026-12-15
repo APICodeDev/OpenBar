@@ -87,7 +87,10 @@ func bitgetOrder(r map[string]any, algo bool) Order {
 }
 func (c *Client) bitgetOrders(ctx context.Context, symbol string, history bool) ([]Order, error) {
 	base := "/api/v2/spot/trade/"
-	q := values("symbol", symbol, "limit", "100")
+	q := values("limit", "100")
+	if symbol != "" {
+		q.Set("symbol", symbol)
+	}
 	name := "unfilled-orders"
 	if c.cfg.Market == Perpetual {
 		base = "/api/v2/mix/order/"
@@ -196,7 +199,7 @@ func (c *Client) bitgetPositions(ctx context.Context, symbol string) ([]Position
 		if mode == "crossed" {
 			mode = "cross"
 		}
-		out = append(out, Position{Symbol: sym, Side: side, Amount: abs(a), EntryPrice: str(r, "openPriceAvg"), MarkPrice: str(r, "markPrice"), UnrealizedPnL: str(r, "unrealizedPL"), MarginMode: mode, PositionSide: ps, Leverage: firstText(r, "leverage")})
+		out = append(out, Position{Symbol: sym, Side: side, Amount: abs(a), EntryPrice: str(r, "openPriceAvg"), MarkPrice: str(r, "markPrice"), UnrealizedPnL: str(r, "unrealizedPL"), MarginMode: mode, PositionSide: ps, Leverage: firstText(r, "leverage"), LiquidationPrice: firstText(r, "liquidationPrice", "liqPrice")})
 	}
 	return out, nil
 }

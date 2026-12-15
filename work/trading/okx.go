@@ -72,7 +72,11 @@ func (c *Client) okxOrders(ctx context.Context, symbol string, history bool) ([]
 	if history {
 		path = "/api/v5/trade/orders-history"
 	}
-	v, e := c.request(ctx, "GET", path, values("instType", typ, "instId", symbol, "limit", "100"), nil, "")
+	q := values("instType", typ, "limit", "100")
+	if symbol != "" {
+		q.Set("instId", symbol)
+	}
+	v, e := c.request(ctx, "GET", path, q, nil, "")
 	if e != nil {
 		return nil, e
 	}
@@ -92,7 +96,10 @@ func (c *Client) okxOrders(ctx context.Context, symbol string, history bool) ([]
 		if history {
 			path = "/api/v5/trade/orders-algo-history"
 		}
-		q := values("ordType", "conditional", "instType", typ, "instId", symbol, "limit", "100")
+		q := values("ordType", "conditional", "instType", typ, "limit", "100")
+		if symbol != "" {
+			q.Set("instId", symbol)
+		}
 		states := []string{""}
 		if history {
 			states = []string{"effective", "canceled", "order_failed"}
@@ -127,7 +134,11 @@ func (c *Client) okxOrders(ctx context.Context, symbol string, history bool) ([]
 	return out, nil
 }
 func (c *Client) okxPositions(ctx context.Context, symbol string) ([]Position, error) {
-	v, e := c.request(ctx, "GET", "/api/v5/account/positions", values("instType", "SWAP", "instId", symbol), nil, "")
+	q := values("instType", "SWAP")
+	if symbol != "" {
+		q.Set("instId", symbol)
+	}
+	v, e := c.request(ctx, "GET", "/api/v5/account/positions", q, nil, "")
 	if e != nil {
 		return nil, e
 	}
@@ -159,7 +170,7 @@ func (c *Client) okxPositions(ctx context.Context, symbol string) ([]Position, e
 		if side != "long" && side != "short" {
 			return nil, errors.New("Unsupported OKX position mode")
 		}
-		out = append(out, Position{Symbol: sym, Side: side, Amount: abs(a), EntryPrice: str(r, "avgPx"), MarkPrice: str(r, "markPx"), UnrealizedPnL: str(r, "upl"), MarginMode: str(r, "mgnMode"), PositionSide: ps, Leverage: firstText(r, "lever")})
+		out = append(out, Position{Symbol: sym, Side: side, Amount: abs(a), EntryPrice: str(r, "avgPx"), MarkPrice: str(r, "markPx"), UnrealizedPnL: str(r, "upl"), MarginMode: str(r, "mgnMode"), PositionSide: ps, Leverage: firstText(r, "lever"), LiquidationPrice: firstText(r, "liqPx", "liquidationPrice")})
 	}
 	return out, nil
 }
@@ -185,7 +196,17 @@ func (c *Client) okxPlace(ctx context.Context, r OrderRequest) (Order, error) {
 	if c.cfg.Market == Perpetual {
 		ps := r.PositionSide
 		if ps == "" {
+			// Net/one-way accounts require posSide=net. Hedge accounts reject
+			// net and need long/short derived from the order side. Query the
+			// account mode instead of always defaulting to net.
 			ps = "net"
+			if mode, e := c.PositionMode(ctx); e == nil && mode == "hedge" {
+				if strings.EqualFold(r.Side, "buy") {
+					ps = "long"
+				} else {
+					ps = "short"
+				}
+			}
 		}
 		b["posSide"] = ps
 		if r.ReduceOnly {
