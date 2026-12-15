@@ -28,6 +28,28 @@ plotcandle(v, v, 0, 0, title="Histogram", color=col, bordercolor=col, wickcolor=
 	}
 }
 
+// plotbar keeps a bar's open, high, low and close and draws in one color,
+// with no wick or border of its own.
+func TestPlotBar(t *testing.T) {
+	s, m := run(t, `//@version=6
+indicator("Bars", overlay=true)
+plotbar(open - 0.5, high, low, close, title="Bars", color=close > close[1] ? #26a69a : #ff5252, show_last=2)
+`, closes(12, 8, 15))
+	if len(s.Warnings) != 0 || len(s.Plots) != 1 || s.Plots[0].Style != StyleBars || s.Plots[0].Title != "Bars" || m.ShowLast["plot:0"] != 2 {
+		t.Fatalf("plotbar: plots %+v, warnings %v, show_last %v", s.Plots, s.Warnings, m.ShowLast)
+	}
+	checkPlot(t, m, 0, 12, 8, 15)
+	cs := m.PlotCandles[0]
+	for i, c := range []float64{12, 8, 15} {
+		if cs.Open[i] != c-0.5 || cs.High[i] != c+1 || cs.Low[i] != c-1 || !near(cs.Wick[i], na) || !near(cs.Border[i], na) {
+			t.Errorf("bar %d: open %v high %v low %v wick %v border %v", i, cs.Open[i], cs.High[i], cs.Low[i], cs.Wick[i], cs.Border[i])
+		}
+	}
+	if m.PlotColors[0][1] != float64(0xff5252ff) || m.PlotColors[0][2] != float64(0x26a69aff) {
+		t.Errorf("colors = %v", m.PlotColors[0])
+	}
+}
+
 func TestCandleLabel(t *testing.T) {
 	_, m := run(t, `//@version=6
 indicator("Sample")

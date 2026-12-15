@@ -348,7 +348,7 @@ func TestEditorFromListWarnsWithLineAndGoesBack(t *testing.T) {
 	write(t, filepath.Join(dir, "转换.pine"), `//@version=6
 indicator("转换", overlay = true)
 var line l = line(na)
-plotbar(open, high, low, close)
+label.set_x2(label(na), 1)
 plot(close)
 `)
 	files, _ := readScripts(dir, nil)
@@ -363,7 +363,7 @@ plot(close)
 		if a.ed == nil || a.indList {
 			t.Fatalf("the editor did not open from the list: editor %v, list %v", a.ed != nil, a.indList)
 		}
-		if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "第 4 行：OpenBar 还不画 plotbar") }) {
+		if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "第 4 行：OpenBar 还不支持 label.set_x2") }) {
 			t.Fatalf("no warning with its line in %q", tt.Texts())
 		}
 		if slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "line.") }) {

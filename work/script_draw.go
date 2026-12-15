@@ -183,7 +183,7 @@ func scriptRangeFor(ind *indicator, k *indKind, s *series, from, to int, lo, hi 
 		for i := i0; i <= i1; i++ {
 			if v := vals[i]; !math.IsNaN(v) && !math.IsInf(v, 0) {
 				lo, hi, seen = min(lo, v), max(hi, v), true
-				if pl.Style == pine.StyleCandles {
+				if pl.OHLC() {
 					cs := s.vm.PlotCandles[j]
 					lo, hi = min(lo, cs.Low[i]), max(hi, cs.High[i])
 				}
@@ -317,7 +317,7 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 			if plotOff(ind, k, s, j) || j >= len(s.out) || !cv.holds(pl.ForceOverlay) {
 				continue
 			}
-			bars := pl.Style == pine.StyleColumns || pl.Style == pine.StyleHistogram || pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr || pl.Style == pine.StyleCandles
+			bars := pl.Style == pine.StyleColumns || pl.Style == pine.StyleHistogram || pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr || pl.OHLC()
 			if bars != (pass == 0) {
 				continue
 			}
@@ -999,6 +999,18 @@ func (a *application) drawPlot(cv canvas, ind *indicator, k *indKind, s *series,
 				p.Line(r.X, top, r.X, top+h, cv.px, col)
 				p.Line(r.X+r.W, top, r.X+r.W, top+h, cv.px, col)
 			}
+		}
+	case pine.StyleBars: // a high-low line, the open ticked left, the close right
+		cs := s.vm.PlotCandles[j]
+		for i := i0; i <= i1; i++ {
+			col, ok := plotColor(ind, k, s, j, i)
+			if math.IsNaN(vals[i]) || !ok {
+				continue
+			}
+			xc, o, cl := cv.mid(cv.x(i+off)), cv.y(cs.Open[i]), cv.y(vals[i])
+			p.Line(xc, cv.y(cs.High[i]), xc, cv.y(cs.Low[i]), cv.px, col)
+			p.Line(xc-cv.bw/2, o, xc, o, cv.px, col)
+			p.Line(xc, cl, xc+cv.bw/2, cl, cv.px, col)
 		}
 	case pine.StyleColumns, pine.StyleHistogram:
 		for i := i0; i <= i1; i++ {

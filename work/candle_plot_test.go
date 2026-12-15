@@ -67,6 +67,55 @@ plotcandle(v, v, close, close, title="Histogram", color=col, bordercolor=col, wi
 	}
 }
 
+// A plotbar is a high-low line with the open ticked to its left and the
+// close to its right.
+func TestPlotBarTicks(t *testing.T) {
+	a, dir := customApp(t)
+	write(t, filepath.Join(dir, "bars.pine"), `//@version=6
+indicator("Bars")
+plotbar(1, 4, -4, -1, color=#00ff00)
+`)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, true)
+	k, _ := kindOf("pine:bars")
+	a.addIndicator(k)
+	ind := findInd(a, "pine:bars")
+	tt := newTester(a, true)
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	tt.Frame()
+	m := a.mapper()
+	_, panes := a.layout(a.boxH - timeH)
+	pv := a.paneView(ind.ID)
+	i := len(m.bars) - 10
+	xc := m.v.x(i, m.w, len(m.bars))
+	// green tells a green pixel within a pixel of price, from xc+dx0 to xc+dx1.
+	green := func(dx0, dx1 float32, price float64) bool {
+		x0, y := win(a, xc+dx0, panes[0].y+pv.shown.y(price, pv.ax))
+		x1, _ := win(a, xc+dx1, 0)
+		img := tt.Image()
+		for x := int(x0); x <= int(x1); x++ {
+			for yy := int(y) - 1; yy <= int(y)+1; yy++ {
+				if got := img.RGBAAt(x, yy); got.G > 200 && got.R < 30 && got.B < 30 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	half := m.v.spacing * 0.3
+	for _, tc := range []struct {
+		dx0, dx1 float32
+		price    float64
+		want     bool
+	}{{-1, 1, 3, true}, {-1, 1, -3, true}, {-half, -2, 1, true}, {2, half, -1, true}, {2, half, 1, false}, {-half, -2, -1, false}} {
+		if got := green(tc.dx0, tc.dx1, tc.price); got != tc.want {
+			t.Errorf("x %v..%v price %v: drawn %v, want %v", tc.dx0, tc.dx1, tc.price, got, tc.want)
+		}
+	}
+	shot(t, tt, "pine-plotbar")
+}
+
 func TestPlotCandleTransparentBody(t *testing.T) {
 	a, dir := customApp(t)
 	write(t, filepath.Join(dir, "wick.pine"), `//@version=6

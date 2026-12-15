@@ -104,6 +104,7 @@ const (
 	StyleAreaBr
 	StyleStepBr
 	StyleCandles
+	StyleBars
 )
 
 // Plot is a series the script draws.
@@ -118,6 +119,10 @@ type Plot struct {
 	// ForceOverlay draws it over the candles, its script in a pane.
 	ForceOverlay bool
 }
+
+// OHLC tells a plotcandle or plotbar, whose open, high and low are in
+// Machine.PlotCandles.
+func (p Plot) OHLC() bool { return p.Style == StyleCandles || p.Style == StyleBars }
 
 type CandleSeries struct {
 	Open, High, Low []float64
@@ -510,7 +515,7 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 		m.PlotCandles = make([]CandleSeries, len(s.Plots))
 	}
 	for j, p := range s.Plots {
-		if p.Style == StyleCandles {
+		if p.OHLC() {
 			c := &m.PlotCandles[j]
 			for _, row := range []*[]float64{&c.Open, &c.High, &c.Low, &c.Wick, &c.Border} {
 				*row = grow(*row)
