@@ -17,17 +17,47 @@ const maxLogs = 500
 
 // formatText is format with {0}, {1}… put in for args, as str.format.
 func formatText(m *Machine, format string, args []cx) string {
-	for j, v := range args {
-		t := ""
-		switch v.k {
-		case kStr:
-			t = v.s(m)
-		case kFloat:
-			t = numText(v.f(m))
+	var b strings.Builder
+	for {
+		open := strings.IndexByte(format, '{')
+		end := strings.IndexByte(format[open+1:], '}')
+		if open < 0 || end < 0 {
+			b.WriteString(format)
+			return b.String()
 		}
-		format = strings.ReplaceAll(format, "{"+strconv.Itoa(j)+"}", t)
+		end += open + 1
+		b.WriteString(format[:open])
+		b.WriteString(placeholderText(m, format[open:end+1], args))
+		format = format[end+1:]
 	}
-	return format
+}
+
+// placeholderText is what {index}, {index,number} or {index,number,style}
+// stands for, as it is where the index is no argument's. The other types
+// (date, time, choice) write the value as {index} does.
+func placeholderText(m *Machine, ph string, args []cx) string {
+	parts := strings.SplitN(ph[1:len(ph)-1], ",", 3)
+	j, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+	if err != nil || j < 0 || j >= len(args) {
+		return ph
+	}
+	switch v := args[j]; v.k {
+	case kStr:
+		return v.s(m)
+	case kFloat:
+		if len(parts) == 1 || strings.TrimSpace(parts[1]) != "number" {
+			return numText(v.f(m))
+		}
+		style := ""
+		if len(parts) == 3 {
+			style = strings.TrimSpace(parts[2])
+		}
+		if named, ok := messageStyles[style]; ok {
+			style = named
+		}
+		return patternText(v.f(m), style)
+	}
+	return ""
 }
 
 func init() {

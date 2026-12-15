@@ -76,6 +76,18 @@ func TestLongPosition(t *testing.T) {
 	}
 }
 
+// The bar's delete button takes the selected position away; its ratio,
+// read as the deletion publishes, does not read the drawing gone.
+func TestDeletePositionFromBar(t *testing.T) {
+	a, tt := drawApp(t)
+	clickTool(t, tt, "多头盈亏比")
+	clickPlot(tt, a, 300, 300)
+	click(t, tt, "删除画线")
+	if len(drawings(a)) != 0 || tt.HasText("删除画线") {
+		t.Fatalf("after delete: %+v", drawings(a))
+	}
+}
+
 func TestShortPosition(t *testing.T) {
 	a, tt := drawApp(t)
 	clickTool(t, tt, "空头盈亏比")

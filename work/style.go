@@ -37,6 +37,7 @@ type style struct {
 
 	// 坐标
 	Scale     string // "", "percent", "log"
+	PriceOnly bool   // the auto scale fits the candles alone, not the indicators over them
 	Buttons   string // the 自动 and 对数 switches: "" while the pointer is on the axis, "always", "never"
 	NoOverlap bool
 	LastPrice string // "" label and line, "value", "line", "none"

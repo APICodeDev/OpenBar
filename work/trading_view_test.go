@@ -343,8 +343,6 @@ func TestExchangeTradingBitgetAccountModesKeepSeparateKeys(t *testing.T) {
 	shot(t, tt, "exchange-trading-bitget-uta-zh")
 }
 
-
-
 func TestExchangeTradingPlaceRequiresReviewAndFrozenConfirmation(t *testing.T) {
 	a, f := tradingTestApp()
 	a.trading.Tab = "place"
@@ -686,7 +684,6 @@ func TestExchangeTradingShowsChoicesInWords(t *testing.T) {
 		}
 	}
 }
-
 
 // The exchange API panel's order table leads with the exchange timestamp and
 // closes with the realized PnL reconstructed from the account's fill history;

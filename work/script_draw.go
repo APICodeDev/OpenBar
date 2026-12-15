@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
-	"candle/market"
 	"candle/pine"
 )
 
@@ -19,12 +18,8 @@ import (
 // environment and tail even for scripts without inputs. A snapshot is shared
 // by pane scaling, forced overlays and the drawing pass.
 type pineDrawStamp struct {
-	vm                   weak.Pointer[pine.Machine]
-	params               *float64
-	env, barsTag, source string
-	gen, n               int
-	first                int64
-	last, prev           market.Bar
+	vm   weak.Pointer[pine.Machine]
+	runs uint64
 }
 
 type pineDrawObjects struct {
@@ -40,11 +35,7 @@ type pineDrawObjects struct {
 var pineDrawCache = make(map[weak.Pointer[series]]*pineDrawObjects)
 
 func (s *series) drawingObjects() *pineDrawObjects {
-	var params *float64
-	if len(s.params) > 0 {
-		params = &s.params[0]
-	}
-	key := pineDrawStamp{weak.Make(s.vm), params, s.env, s.barsTag, s.src, s.gen, s.n, s.first, s.last, s.prev}
+	key := pineDrawStamp{weak.Make(s.vm), s.vm.Runs()}
 	id := weak.Make(s)
 	if objects := pineDrawCache[id]; objects != nil && objects.stamp == key {
 		return objects
@@ -192,6 +183,10 @@ func scriptRangeFor(ind *indicator, k *indKind, s *series, from, to int, lo, hi 
 		for i := i0; i <= i1; i++ {
 			if v := vals[i]; !math.IsNaN(v) && !math.IsInf(v, 0) {
 				lo, hi, seen = min(lo, v), max(hi, v), true
+				if pl.OHLC() {
+					cs := s.vm.PlotCandles[j]
+					lo, hi = min(lo, cs.Low[i]), max(hi, cs.High[i])
+				}
 			}
 		}
 		if seen && (pl.Style == pine.StyleHistogram || pl.Style == pine.StyleColumns || pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr) {
@@ -322,7 +317,7 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 			if plotOff(ind, k, s, j) || j >= len(s.out) || !cv.holds(pl.ForceOverlay) {
 				continue
 			}
-			bars := pl.Style == pine.StyleColumns || pl.Style == pine.StyleHistogram || pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr
+			bars := pl.Style == pine.StyleColumns || pl.Style == pine.StyleHistogram || pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr || pl.OHLC()
 			if bars != (pass == 0) {
 				continue
 			}
@@ -981,6 +976,42 @@ func (a *application) drawPlot(cv canvas, ind *indicator, k *indKind, s *series,
 	w := scriptWidth(ind, s, j)
 	base := cv.y(pl.Histbase)
 	switch pl.Style {
+	case pine.StyleCandles:
+		cs := s.vm.PlotCandles[j]
+		for i := i0; i <= i1; i++ {
+			if math.IsNaN(vals[i]) {
+				continue
+			}
+			xc := cv.mid(cv.x(i + off))
+			o, cl := cv.y(cs.Open[i]), cv.y(vals[i])
+			if col, ok := toColor(cs.Wick[i]); ok {
+				p.Line(xc, cv.y(cs.High[i]), xc, min(o, cl), cv.px, col)
+				p.Line(xc, max(o, cl), xc, cv.y(cs.Low[i]), cv.px, col)
+			}
+			top, h := min(o, cl), max(float32(math.Abs(float64(o-cl))), cv.px)
+			r := ui.Rect{X: xc - cv.bw/2, Y: top, W: cv.bw, H: h}
+			if col, ok := plotColor(ind, k, s, j, i); ok {
+				p.Fill(r, col, 0)
+			}
+			if col, ok := toColor(cs.Border[i]); ok {
+				p.Line(r.X, top, r.X+r.W, top, cv.px, col)
+				p.Line(r.X, top+h, r.X+r.W, top+h, cv.px, col)
+				p.Line(r.X, top, r.X, top+h, cv.px, col)
+				p.Line(r.X+r.W, top, r.X+r.W, top+h, cv.px, col)
+			}
+		}
+	case pine.StyleBars: // a high-low line, the open ticked left, the close right
+		cs := s.vm.PlotCandles[j]
+		for i := i0; i <= i1; i++ {
+			col, ok := plotColor(ind, k, s, j, i)
+			if math.IsNaN(vals[i]) || !ok {
+				continue
+			}
+			xc, o, cl := cv.mid(cv.x(i+off)), cv.y(cs.Open[i]), cv.y(vals[i])
+			p.Line(xc, cv.y(cs.High[i]), xc, cv.y(cs.Low[i]), cv.px, col)
+			p.Line(xc-cv.bw/2, o, xc, o, cv.px, col)
+			p.Line(xc, cl, xc+cv.bw/2, cl, cv.px, col)
+		}
 	case pine.StyleColumns, pine.StyleHistogram:
 		for i := i0; i <= i1; i++ {
 			v := vals[i]
@@ -1028,6 +1059,7 @@ func strokePlot(cv canvas, ind *indicator, k *indKind, s *series, j, style, i0, 
 	breaks := style == pine.StyleLineBr || style == pine.StyleStepBr || style == pine.StyleAreaBr
 	step := style == pine.StyleStep || style == pine.StyleStepBr
 	l := liner{p: cv.p, w: w}
+	l.on, l.off = dashOf(ind.lineStyle(j), w)
 	open := false // a run in l.c has begun
 	flush := func() {
 		l.lift()

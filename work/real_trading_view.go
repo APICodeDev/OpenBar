@@ -858,11 +858,14 @@ func (a *application) realPositionControls(t *ui.Theme, k palette, compact, show
 }
 
 // realPresetLevels turns the toolbar's SL/TP presets into chart lines while
-// there is no position to attach real protection orders to yet.
+// this chart's symbol has no position to attach real protection orders to.
+// Positions on other symbols must not hide the presets.
 func realPresetLevels(s *realTradingState) []realLevel {
 	var out []realLevel
-	if len(s.Positions) != 0 {
-		return out
+	for _, p := range s.Positions {
+		if s.Symbol == "" || p.Symbol == s.Symbol {
+			return out
+		}
 	}
 	if price := realValue(s.SL); price > 0 {
 		out = append(out, realLevel{Key: "preset-sl", Kind: "preset", Tone: "sl", Price: price, Label: lang.T("预设止损")})

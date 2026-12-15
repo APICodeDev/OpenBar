@@ -218,6 +218,22 @@ func pick(cs []hexColor, j int, def string) mygostyle.Color {
 	return d
 }
 
+// lineStyle is how plot j's line is drawn: solid, dashed or dotted.
+func (ind *indicator) lineStyle(j int) int {
+	if j < len(ind.Styles) {
+		return ind.Styles[j]
+	}
+	return lineSolid
+}
+
+// setLineStyle sets plot j of n's line style.
+func (ind *indicator) setLineStyle(n, j, style int) {
+	if len(ind.Styles) < n {
+		ind.Styles = append(ind.Styles, make([]int, n-len(ind.Styles))...)
+	}
+	ind.Styles[j] = style
+}
+
 func (ind *indicator) width(j int) float32 {
 	if j < len(ind.Widths) && ind.Widths[j] >= 1 {
 		return float32(ind.Widths[j])
@@ -277,10 +293,11 @@ func (a *application) overlays(fn func(ind *indicator, k *indKind, s *series)) {
 }
 
 // overlayRange widens lo and hi to the values of the overlays drawn on bar
-// from to bar to, but those a log scale cannot show.
+// from to bar to, but those a log scale cannot show and those set to keep
+// out of the scale.
 func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (float64, float64) {
 	a.overlays(func(ind *indicator, k *indKind, s *series) {
-		if k.key == "vpvr" {
+		if k.key == "vpvr" || ind.NoScale {
 			return
 		}
 		if k.script != nil {
@@ -308,9 +325,10 @@ func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (floa
 
 // strokeSeries draws vals as a line where they land on bars from to to, each
 // off bars to the right of its own, one bar past each end so that it runs
-// off the plot; a NaN breaks it.
-func strokeSeries(p *ui.Painter, x func(int) float32, y func(float64) float32, vals []float64, from, to, off int, w float32, c mygostyle.Color) {
+// off the plot, solid, dashed or dotted; a NaN breaks it.
+func strokeSeries(p *ui.Painter, x func(int) float32, y func(float64) float32, vals []float64, from, to, off int, w float32, c mygostyle.Color, style int) {
 	l := liner{p: p, w: w, c: c}
+	l.on, l.off = dashOf(style, w)
 	for i := max(from-1-off, 0); i <= min(to+1-off, len(vals)-1); i++ {
 		if v := vals[i]; math.IsNaN(v) {
 			l.lift()
@@ -354,7 +372,7 @@ func (a *application) drawOverlays(cv canvas) {
 		}
 		for j := range k.plots {
 			if !ind.plotHidden(k, j) {
-				strokeSeries(p, x, y, s.out[j], from, to, off, ind.width(j), ind.color(k, j))
+				strokeSeries(p, x, y, s.out[j], from, to, off, ind.width(j), ind.color(k, j), ind.lineStyle(j))
 			}
 		}
 	})
@@ -706,7 +724,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		}
 		for j, pl := range kind.plots {
 			if pl.style == plotLine && !ind.plotHidden(kind, j) {
-				strokeSeries(p, x, y, s.out[j], from, to, 0, ind.width(j), ind.color(kind, j))
+				strokeSeries(p, x, y, s.out[j], from, to, 0, ind.width(j), ind.color(kind, j), ind.lineStyle(j))
 			}
 		}
 		for j, pl := range kind.plots { // over the lines they mark

@@ -130,10 +130,10 @@ func TestSearchGroups(t *testing.T) {
 		many = append(many, market.Ticker{Symbol: fmt.Sprintf("BTC%cUSDT", 'A'+i), Open: 1, Last: 1, QuoteVolume: float64(1e6 - i)})
 	}
 	a.all = append(a.all, many...)
-	a.usList = market.WithPopular([]market.Instrument{{ID: "US:BTC", Code: "BTC", Ticker: "BTC", Name: "Grayscale Bitcoin Mini Trust", Tick: 0.01}})
+	a.us.list = market.WithPopular([]market.Instrument{{ID: "US:BTC", Code: "BTC", Ticker: "BTC", Name: "Grayscale Bitcoin Mini Trust", Tick: 0.01}})
 	for i := range 6 {
 		code := fmt.Sprintf("BTC%c", 'A'+i)
-		a.usList = append(a.usList, market.Instrument{ID: "US:" + code, Code: code, Ticker: code, Tick: 0.01})
+		a.us.list = append(a.us.list, market.Instrument{ID: "US:" + code, Code: code, Ticker: code, Tick: 0.01})
 	}
 	a.searchGen++
 	tt := newTester(a, true)
@@ -185,11 +185,11 @@ func TestSearchGroups(t *testing.T) {
 func TestSectionOrderTakesNewSections(t *testing.T) {
 	a := testApp()
 	for _, c := range []struct{ kept, want []string }{
-		{nil, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp"}},
-		{[]string{"us", "crypto", "futures"}, []string{"us", "cn", "hk", "kr", "jp", "crypto", "perp", "futures", "fx"}},
-		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp"}},
-		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "cn", "hk", "kr", "jp", "crypto", "futures", "fx"}},
-		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "kr", "jp", "us", "cn", "crypto"}},
+		{nil, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in"}},
+		{[]string{"us", "crypto", "futures"}, []string{"us", "cn", "hk", "kr", "jp", "in", "crypto", "perp", "futures", "fx"}},
+		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in"}},
+		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "cn", "hk", "kr", "jp", "in", "crypto", "futures", "fx"}},
+		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "kr", "jp", "in", "us", "cn", "crypto"}},
 	} {
 		a.set.Sections = c.kept
 		var got []string

@@ -46,9 +46,6 @@ type Config struct {
 
 type Balance struct {
 	Asset, Free, Locked, Total string
-	// Max balance usable to open positions in each margin mode. The strategy
-	// account cache uses these to size contract entries; empty on spot.
-	CrossOpen, IsoOpen string
 }
 type Order struct {
 	ID, ClientID, Symbol, Side, Type, Amount, Price, Filled, Status, TriggerPrice string

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,12 +17,16 @@ import (
 )
 
 // hyperliquidFake answers /info by the request's "type": each reply is the
-// JSON the public venue actually sends, shortened to two assets.
+// JSON the public venue actually sends, shortened to two assets. Requests
+// may come at once.
 func hyperliquidFake(t *testing.T, asked *[]string) *http.Client {
 	t.Helper()
+	var mu sync.Mutex
 	return &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
 		*asked = append(*asked, string(body))
+		mu.Unlock()
 		var req map[string]any
 		if err := json.Unmarshal(body, &req); err != nil {
 			t.Errorf("bad request %s: %v", body, err)

@@ -1089,6 +1089,12 @@ func (a *application) indicatorStyleSection(t *ui.Theme, k palette, kind *indKin
 			}
 		})
 	}
+	if (!kind.pane || sc != nil && sc.ForceOverlay) && kind.key != "vpvr" {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Align(mygostyle.Center)).Children(func() {
+			scaled := ui.NewSignal(!ind.NoScale)
+			ui.Checkbox(scaled, lang.T("参与价格轴自动缩放")).OnChange(func() { ind.NoScale = !scaled.Peek(); a.cell.repaintData() }).Key("ind-" + id + "-scale")
+		})
+	}
 	for j, pl := range kind.plots {
 		if pl.hidden {
 			continue
@@ -1097,10 +1103,22 @@ func (a *application) indicatorStyleSection(t *ui.Theme, k palette, kind *indKin
 		on := !ind.plotHidden(kind, j)
 		set := func(v bool) { ind.setPlotHidden(len(kind.plots), j, !v) }
 		title := lang.T(pl.name)
+		// A line's style, as TradingView's: a script's plot drawn as bars,
+		// circles or crosses has none.
+		lineStyle := func() {
+			if sc != nil && j < len(sc.Plots) && !slices.Contains(strokedStyles, sc.Plots[j].Style) {
+				return
+			}
+			a.dropdown(key+"-style", lineStyles, strconv.Itoa(ind.lineStyle(j)), func(v string) {
+				st, _ := strconv.Atoi(v)
+				ind.setLineStyle(len(kind.plots), j, st)
+			}).Style(mygostyle.Width(96), mygostyle.MinWidth(96)).Label(lang.F("%s线型", title))
+		}
 		if pl.dynamic {
 			toggleRow(key+"-vis", title, on, set, func() {
 				ui.Text(lang.T("颜色随脚本")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Width(60))
 				widthButtons(t, k, key+"-width", ind.Widths[j], func(w float64) { ind.Widths[j] = w })
+				lineStyle()
 			})
 			continue
 		}
@@ -1118,6 +1136,7 @@ func (a *application) indicatorStyleSection(t *ui.Theme, k palette, kind *indKin
 		toggleRow(key+"-vis", title, on, set, func() {
 			a.well(key+"-color", ind.color(kind, j), func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s线色", title)).Tooltip(lang.T("线色"))
 			widthButtons(t, k, key+"-width", ind.Widths[j], func(w float64) { ind.Widths[j] = w })
+			lineStyle()
 		})
 	}
 	if sc == nil {
@@ -1162,6 +1181,9 @@ func (a *application) indicatorStyleSection(t *ui.Theme, k palette, kind *indKin
 	}
 }
 
+// strokedStyles are the plot styles of a script's drawn as a line.
+var strokedStyles = []int{pine.StyleLine, pine.StyleLineBr, pine.StyleStep, pine.StyleStepBr, pine.StyleArea, pine.StyleAreaBr}
+
 // widthButtons are buttons for line widths 1 to 4, each drawing its width;
 // set takes the one clicked.
 func widthButtons(t *ui.Theme, k palette, key string, cur float64, set func(float64)) {
@@ -1186,6 +1208,9 @@ func widthButtons(t *ui.Theme, k palette, key string, cur float64, set func(floa
 }
 
 var editIcon = svg("<path d='M10.5 3 13 5.5 6 12.5H3.5V10z'/><path d='M9 4.5 11.5 7'/>")
+
+// tipIcon marks a parameter whose description shows on hover, as TradingView's.
+var tipIcon = svg("<circle cx='8' cy='8' r='6.2'/><path d='M8 4.6v4.2'/><circle cx='8' cy='11.4' r='.6' fill='currentColor' stroke='none'/>")
 
 // paramRow sets parameter j of ind as its kind has it: a number, a check
 // box, a choice or a color.
@@ -1214,8 +1239,9 @@ func paramLines(params []paramDef) [][]int {
 func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []int) {
 	first := kind.params[line[0]]
 	if len(line) == 1 && first.kind == paramBool {
-		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Align(mygostyle.Center)).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 			a.paramControl(kind, ind, id, line[0], true)
+			paramTip(first)
 		})
 		return
 	}
@@ -1226,9 +1252,7 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 	if len(line) == 1 {
 		row(name, func() {
 			a.paramControl(kind, ind, id, line[0], true)
-			if first.tip != "" {
-				ui.Text(lang.T(first.tip)).Style(mygostyle.FontSize(12), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.Grow(1), mygostyle.MinWidth(0))
-			}
+			paramTip(first)
 		})
 		return
 	}
@@ -1244,10 +1268,23 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 						ui.Text(lang.T(pd.name)).Style(mygostyle.FontSize(13), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 					}
 					a.paramControl(kind, ind, id, j, false)
+					paramTip(kind.params[j])
 				})
 			}
 		})
 	})
+}
+
+// paramTip is the icon after pd's control that shows its tooltip on hover.
+func paramTip(pd paramDef) {
+	if pd.tip == "" {
+		return
+	}
+	label := lang.T("说明")
+	if pd.name != "" {
+		label = lang.F("%s 说明", lang.T(pd.name))
+	}
+	ui.Icon(tipIcon).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.NoShrink(true), mygostyle.TextColor(mygostyle.Palette.TextMuted)).Label(label).Tooltip(lang.T(pd.tip))
 }
 
 // paramControl is input j's control, full width when alone on its line.
