@@ -547,7 +547,9 @@ func TestEastmoneyAsksLessAtNight(t *testing.T) {
 func init() { eastGap = 0 }
 
 // Requests to Eastmoney go out eastGap apart, however many ask at once;
-// one whose ctx ends while it waits goes nowhere.
+// one whose ctx ends while it waits goes nowhere. The k-th may leave no
+// sooner than k gaps after the first could; a request that leaves or lands
+// late is fine, so the test needs no slack for a slow machine.
 func TestEastmoneyGap(t *testing.T) {
 	defer func(g time.Duration) { eastGap = g }(eastGap)
 	eastGap = 80 * time.Millisecond
@@ -561,6 +563,7 @@ func TestEastmoneyGap(t *testing.T) {
 	}))
 	defer srv.Close()
 	e := Eastmoney{HTTP: srv.Client(), Push: srv.URL}
+	start := time.Now()
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() { e.Symbols(context.Background(), "SSE:600795") })
@@ -578,9 +581,9 @@ func TestEastmoneyGap(t *testing.T) {
 		t.Fatalf("%d requests came, want 4", len(at))
 	}
 	slices.SortFunc(at, func(x, y time.Time) int { return x.Compare(y) })
-	for i := 1; i < len(at); i++ {
-		if d := at[i].Sub(at[i-1]); d < eastGap-10*time.Millisecond {
-			t.Errorf("request %d came %v after the one before, want %v at least", i, d, eastGap)
+	for i, got := range at {
+		if d, want := got.Sub(start), time.Duration(i)*eastGap; d < want {
+			t.Errorf("request %d came %v after the start, want %v at least", i, d, want)
 		}
 	}
 }
