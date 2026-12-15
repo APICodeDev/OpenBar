@@ -95,10 +95,10 @@ func (c *Client) binanceFetchOrders(ctx context.Context, base, name, symbol stri
 }
 
 // binanceRecentSymbols finds the markets worth asking allOrders for when the
-// order page's symbol filter is blank. Binance has no account-wide allOrders:
-// recent trades tell us which markets this account actually used, so we do
-// not have to walk the entire exchangeInfo list.
-func (c *Client) binanceRecentSymbols(ctx context.Context, base string, open []Order) []string {
+// order page's symbol filter is blank. Binance has no account-wide allOrders,
+// so we ask for the markets with open orders, positions or balances instead
+// of walking the entire exchangeInfo list.
+func (c *Client) binanceRecentSymbols(ctx context.Context, open []Order) []string {
 	type symbolTime struct{ symbol, time string }
 	latest := map[string]string{}
 	for _, o := range open {
@@ -106,28 +106,9 @@ func (c *Client) binanceRecentSymbols(ctx context.Context, base string, open []O
 			latest[o.Symbol] = o.Time
 		}
 	}
-	path := "/api/v3/myTrades"
-	if c.cfg.Market == Perpetual {
-		path = "/fapi/v1/userTrades"
-	}
-	// Both myTrades (spot) and userTrades (futures) require a symbol: Binance
-	// rejects the account-wide call with -1102. Older code swallowed that and
-	// relied only on open orders, so an account with a filled order but no live
-	// order showed "no orders". Fall back to positions (futures) and non-zero
-	// balances (spot) to derive the markets this account actually touched.
-	if v, e := c.request(ctx, "GET", path, values("limit", "100"), nil, ""); e == nil {
-		if rs, e := queryRows(v); e == nil {
-			for _, r := range rs {
-				sym := str(r, "symbol")
-				if sym == "" {
-					continue
-				}
-				if t, old := str(r, "time"), latest[sym]; old == "" || t > old {
-					latest[sym] = t
-				}
-			}
-		}
-	}
+	// myTrades and userTrades need a symbol too (-1102 without one), so the
+	// markets come from what the account holds: positions on futures, non-zero
+	// balances on spot.
 	if c.cfg.Market == Perpetual {
 		if ps, e := c.binancePositions(ctx, ""); e == nil {
 			for _, p := range ps {
@@ -202,7 +183,7 @@ func (c *Client) binanceOrders(ctx context.Context, symbol string, history bool)
 		// A blank filter used to degrade to open orders only, so cancelled
 		// and filled orders looked like "no orders". Ask allOrders for the
 		// markets this account traded recently and merge them in.
-		symbols := c.binanceRecentSymbols(ctx, base, out)
+		symbols := c.binanceRecentSymbols(ctx, out)
 		// A blank filter can touch a dozen markets. Fetch them a few at a
 		// time: one request per symbol in a row makes the order page wait
 		// for the whole round trip of every market.

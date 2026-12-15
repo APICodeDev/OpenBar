@@ -199,6 +199,16 @@ func isProtectionType(kind string) bool {
 	return false
 }
 
+// exitKind names a resting exit that venues report only as a trigger order.
+// A sell closing a long takes profit when it fires on a rise and stops out on
+// a fall; a buy closing a short is the other way round.
+func exitKind(side string, onRise bool) string {
+	if strings.EqualFold(side, "sell") == onRise {
+		return "take_profit"
+	}
+	return "stop_loss"
+}
+
 func setExitTrigger(o *Order) {
 	switch strings.ToLower(o.Type) {
 	case "stop_loss", "stop_market", "stop", "loss_plan", "pos_loss":
