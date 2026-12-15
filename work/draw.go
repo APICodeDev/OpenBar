@@ -187,11 +187,14 @@ const pieceMax = 32
 // liner strokes a line w wide in c in pieces at most pieceMax DIPs either
 // way, each going on from where the one before ended; flush strokes the
 // last. Pieces out of sight are not drawn. StrokePolyline draws an opaque
-// line on a GPU without a mask at all.
+// line on a GPU without a mask at all. With on set, it is dashed: on DIPs
+// drawn, off left out, the pattern running on over the line's bends.
 type liner struct {
 	p              *ui.Painter
 	w              float32
 	c              mygostyle.Color
+	on, off        float32      // the dash and the gap after it; on 0, solid
+	phase          float32      // how far into the pattern the line has come
 	pts            [][2]float32 // the piece
 	open           bool         // its last line's start is in pts
 	at             bool         // there is a point to go on from: x, y
@@ -222,6 +225,37 @@ func (l *liner) lineTo(x, y float32) {
 		l.moveTo(x, y)
 		return
 	}
+	if l.on <= 0 {
+		l.solidTo(x, y)
+		return
+	}
+	x0, y0 := l.x, l.y
+	n := float32(math.Hypot(float64(x-x0), float64(y-y0)))
+	if !(n < 1e5) { // off at infinity: no dashes to count
+		l.moveTo(x, y)
+		return
+	}
+	period := l.on + l.off
+	for d := float32(0); d < n; {
+		drawn, end := l.phase < l.on, period
+		if drawn {
+			end = l.on
+		}
+		step := min(end-l.phase, n-d)
+		d += step
+		if l.phase += step; l.phase >= period {
+			l.phase -= period
+		}
+		px, py := x0+(x-x0)*d/n, y0+(y-y0)*d/n
+		if drawn {
+			l.solidTo(px, py)
+		} else {
+			l.moveTo(px, py)
+		}
+	}
+}
+
+func (l *liner) solidTo(x, y float32) {
 	if abs32(x-l.x) < 0.5 && abs32(y-l.y) < 0.5 {
 		return
 	}
@@ -725,7 +759,9 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	sc := a.scale
 	if !sc.manual {
 		sc.lo, sc.hi = priceRange(bars[from : to+1])
-		sc.lo, sc.hi = a.overlayRange(from, to, sc.lo, sc.hi, ax.log)
+		if !st.PriceOnly {
+			sc.lo, sc.hi = a.overlayRange(from, to, sc.lo, sc.hi, ax.log)
+		}
 		sc.lo, sc.hi = compareRange(cmps, from, to, sc.lo, sc.hi, ax.log)
 		sc.lo, sc.hi = a.intradayScale(bars, from, to, sc.lo, sc.hi)
 	}

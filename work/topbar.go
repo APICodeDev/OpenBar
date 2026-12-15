@@ -175,7 +175,7 @@ func (a *application) toolsButton(t *ui.Theme, k palette) {
 		ui.Column().Style(s.Width(244), s.Padding(4), s.Gap(2)).Children(func() {
 			for _, it := range items {
 				if it.sepBefore {
-					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(2, 6), s.Background(k.line))
+					ui.Box().Style(s.Height(1), s.Margin(2, 6), s.Background(k.line))
 				}
 				row := ui.Row().Key(it.key).Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Gap(10), s.Align(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T(it.label))
 				ink := t.Text

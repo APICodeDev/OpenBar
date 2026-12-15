@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -396,16 +397,22 @@ func (a *application) writeStatus() {
 	}
 }
 
-const readmeVersion = "openbar-indicators-readme 7"
-
-// writeReadme puts the folder's README there in the language shown, or a
-// newer one, or one in the other language, over what is there. Its first
-// line says which.
-func writeReadme(dir string) {
+// readmeText is the folder's README in the language shown. Its first line
+// holds a hash of the text, so any change to it, in either language, makes
+// a new first line.
+func readmeText() string {
 	text := readme
 	if lang.English() {
 		text = readmeEn
 	}
+	sum := sha256.Sum256([]byte(text))
+	return fmt.Sprintf("<!-- openbar-indicators-readme %x -->\n", sum[:6]) + text
+}
+
+// writeReadme puts the folder's README there over any other text: an older
+// one, or one in the other language. Its first line says which it is.
+func writeReadme(dir string) {
+	text := readmeText()
 	first, _, _ := strings.Cut(text, "\n")
 	p := filepath.Join(dir, "README.md")
 	if data, err := os.ReadFile(p); err == nil && strings.HasPrefix(string(data), first+"\n") {

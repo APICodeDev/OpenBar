@@ -139,7 +139,7 @@ func (a *application) editorDialog(t *ui.Theme, k palette) {
 		panel.Style(mygostyle.Width(func() float32 { return min(980, size.Get().Width-60) })).Style(mygostyle.Height(func() float32 { return min(760, size.Get().Height-40) })).Style(mygostyle.Radius(10), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{Y: 12, Blur: 40, Color: mygostyle.RGBA(0, 0, 0, 0.35)})).Label(title)
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
 			dialogHeader(t, k, title, "关闭编辑器", func() { a.closeEditor(false) })
-			ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Margin(0, 16), mygostyle.Radius(6), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Overflow(mygostyle.Clip)).Children(func() {
+			ui.Box().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Margin(0, 16), mygostyle.Radius(6), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Overflow(mygostyle.Clip)).Children(func() {
 				editor.View(ed.st).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill))
 			})
 			state := modelValue(a, func() [3]string { return [3]string{ed.key, ed.message, ed.arming} })

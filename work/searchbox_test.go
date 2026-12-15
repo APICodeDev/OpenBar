@@ -567,7 +567,7 @@ func TestSearchAsksEastmoney(t *testing.T) {
 	a := testApp()
 	a.east = market.Eastmoney{HTTP: srv.Client(), Base: srv.URL}
 	a.yahoo = market.Yahoo{HTTP: srv.Client(), Base: srv.URL}
-	a.usFailed = time.Now() // no Nasdaq list to look through
+	a.us.failed = time.Now() // no Nasdaq list to look through
 	a.spawn = func(f func()) { go f() }
 	a.post = func(f func()) { queue <- f }
 	tt := newTester(a, true)

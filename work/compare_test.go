@@ -261,7 +261,7 @@ func TestCompareOverlayUI(t *testing.T) {
 	)
 	a.searchGen++
 	// Keep non-compare background tasks completely offline and instant.
-	a.usList = []market.Instrument{}
+	a.us.list = []market.Instrument{}
 	a.icons.urls = map[string]string{}
 	a.icons.asked = true
 	a.quotes["ETHUSDT"] = market.Ticker{Symbol: "ETHUSDT", Open: 3200, Last: 3420, QuoteVolume: 9e8}
