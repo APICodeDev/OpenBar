@@ -420,3 +420,19 @@ plot(isDashed(line.style_solid))
 	checkPlot(t, m, 0, 1, 1, 1)
 	checkPlot(t, m, 1, 0, 0, 0)
 }
+
+func TestPaneTextPrice(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("Letters", overlay = false)
+if barstate.islast
+    label.new(bar_index, 85, "H", style = label.style_none)
+`, closes(40, 60))
+	labels := m.Labels()
+	if len(labels) != 1 {
+		t.Fatalf("labels: %+v", labels)
+	}
+	lb := labels[0]
+	if lb.Overlay || lb.Style != LabelNone || lb.YLoc != LocAbsolute || lb.X != 1 || lb.Y != 85 || lb.Text != "H" {
+		t.Fatalf("pane text anchor: %+v", lb)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -521,5 +522,71 @@ func TestAddTurnover(t *testing.T) {
 	b := a.bars[n]
 	if want := "成交额 " + a.valueText(k, b.V*(b.H+b.L+b.C)/3); !tt.HasText(want) {
 		t.Fatalf("the legend does not read %q", want)
+	}
+}
+
+// A full-height H should fit above its price even when the pane shrinks.
+func TestPaneTextAnchors(t *testing.T) {
+	a, dir := customApp(t)
+	files, _ := readScripts(dir, nil)
+	write(t, filepath.Join(dir, "Pane Letters.pine"), `//@version=6
+indicator("Pane Letters", overlay = false)
+plot(40)
+plot(60)
+if barstate.islast
+    label.new(bar_index - 8, 85, "H", style = label.style_none, textcolor = #FF00FF, size = size.huge)
+    label.new(bar_index - 16, 50, "H", style = label.style_none, textcolor = #FF00FF, size = size.huge)
+    label.new(bar_index - 24, 15, "H", style = label.style_none, textcolor = #FF00FF, size = size.huge)
+`)
+	files, _ = readScripts(dir, files)
+	a.takeScripts(files, false)
+	ind := findInd(a, "pine:Pane Letters")
+	if ind == nil {
+		t.Fatal("missing pane script")
+	}
+	tt := newTester(a, true)
+	pv := a.paneView(ind.ID)
+	for _, tc := range []struct {
+		height float64
+		scale  float32
+	}{{0.45, 1}, {0.09, 2}} {
+		ind.Height = tc.height
+		tt.SetScale(tc.scale)
+		a.cell.repaintData()
+		tt.Frame()
+		tt.Frame()
+		if pv.shown.lo != 15 || pv.shown.hi < 85 {
+			t.Errorf("pane range %+v excludes outer labels", pv.shown)
+		}
+		_, panes := a.layout(a.boxH - timeH)
+		pn := panes[len(panes)-1]
+		top := chartTop(a) + pn.y
+		img := tt.Image()
+		for i, price := range []float64{85, 50, 15} {
+			x := barX(a, len(a.bars)-1-8*(i+1))
+			anchor := int((top + pv.shown.y(price, pv.ax)) * tc.scale)
+			first, last := int((top+pn.h)*tc.scale), -1
+			for y := int(top * tc.scale); y < int((top+pn.h)*tc.scale); y++ {
+				if findColor(img, int((x-10)*tc.scale), y, int((x+10)*tc.scale), y+1, color.RGBA{255, 0, 255, 255}) >= 0 {
+					first, last = min(first, y), y
+				}
+			}
+			if last-first < int(10*tc.scale) || last > anchor || anchor-last > int(9*tc.scale) {
+				t.Errorf("pane height %.1f at %gx: H at %g spans rows %d..%d, expected above anchor %d", pn.h, tc.scale, price, first, last, anchor)
+			}
+		}
+	}
+	ind.setItemHidden("labels", true)
+	a.cell.repaintData()
+	tt.Frame()
+	if pv.shown.lo != 40 || pv.shown.hi != 60 {
+		t.Errorf("hidden labels changed range: %+v", pv.shown)
+	}
+	ind.setItemHidden("labels", false)
+	pv.scale = prices{lo: 30, hi: 70, manual: true}
+	a.cell.repaintData()
+	tt.Frame()
+	if pv.shown != pv.scale {
+		t.Errorf("manual range changed: %+v", pv.shown)
 	}
 }
