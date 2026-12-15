@@ -11,12 +11,14 @@ import (
 // has them as they trade (Yahoo has them 30 and 15 minutes late); Korea's
 // and Japan's, Cboe's VIX and the Nikkei 225, from Yahoo, 20, 20, 15 and 30
 // minutes late (Eastmoney has no VIX, and its Korean minutes carry no
-// volume).
+// volume); India's NSE shares and indices from Yahoo as they trade, and the
+// BSE's Sensex 15 minutes late.
 //
 // OpenBar names them by exchange, as TradingView does: SSE:600795 (国电电力),
 // SSE:000001 (上证指数), SZSE:000001 (平安银行), HKEX:00700, HKEX:HSI,
-// KRX:000660, TSE:7203 (丰田汽车), CBOE:VIX, TVC:NI225; and the currency
-// pairs FX:EURUSD, from Yahoo too, as they trade.
+// KRX:000660, TSE:7203 (丰田汽车), NSE:RELIANCE, NSE:NIFTY, BSE:SENSEX,
+// CBOE:VIX, TVC:NI225; and the currency pairs FX:EURUSD, from Yahoo too, as
+// they trade.
 
 // The exchanges' clocks.
 var (
@@ -24,13 +26,14 @@ var (
 	hongKong = zone("Asia/Hong_Kong", 8)
 	seoul    = zone("Asia/Seoul", 9)
 	tokyo    = zone("Asia/Tokyo", 9)
+	kolkata  = zone("Asia/Kolkata", 5.5)
 	london   = zone("Europe/London", 0)
 )
 
-func zone(name string, hours int) *time.Location {
+func zone(name string, hours float64) *time.Location {
 	l, err := time.LoadLocation(name)
 	if err != nil {
-		return time.FixedZone(name, hours*3600)
+		return time.FixedZone(name, int(hours*3600))
 	}
 	return l
 }
@@ -52,6 +55,9 @@ var Indices = []Instrument{
 	hkIndex("HSI", "100.HSI", "恒生指数", "heng sheng zhi shu"),
 	hkIndex("HSTECH", "124.HSTECH", "恒生科技指数", "heng sheng ke ji zhi shu"),
 	hkIndex("HSCEI", "100.HSCEI", "国企指数", "guo qi zhi shu"),
+	inIndex("NSE", "NIFTY", "^NSEI", "印度 Nifty 50"),
+	inIndex("NSE", "BANKNIFTY", "^NSEBANK", "印度 Bank Nifty"),
+	inIndex("BSE", "SENSEX", "^BSESN", "印度 Sensex"),
 }
 
 // Forex are the currency pairs OpenBar offers, from Yahoo (EURUSD=X): the
@@ -136,6 +142,33 @@ func jpStock(code string) Instrument {
 		Delay: 20 * time.Minute, Venue: "东京证券交易所"}
 }
 
+// inStock is a share (or a fund) of India's National Stock Exchange,
+// Yahoo's RELIANCE.NS, as it trades. Its prices step by a paisa at the
+// finest.
+func inStock(code string) Instrument {
+	return Instrument{ID: "NSE:" + code, Code: code, Ticker: code + ".NS", Tick: 0.01, Loc: kolkata, Opens: hm(9, 15), Venue: "印度国家证券交易所"}
+}
+
+// inIndex is an index of the NSE's, or the Bombay Stock Exchange's Sensex,
+// which Yahoo has 15 minutes late.
+func inIndex(ex, code, ticker, name string) Instrument {
+	in := inStock(code)
+	in.ID, in.Ticker, in.Name, in.Pinyin, in.Index = ex+":"+code, ticker, name, "yin du", true
+	if ex == "BSE" {
+		in.Delay, in.Venue = 15*time.Minute, "孟买证券交易所"
+	}
+	return in
+}
+
+// inCode is whether code can be an Indian share's: capitals and digits,
+// with & and - inside (M&M, BAJAJ-AUTO).
+func inCode(code string) bool {
+	return code != "" && len(code) <= 20 && isAlnumUpper(code[0]) &&
+		!strings.ContainsFunc(code, func(r rune) bool { return r > 0x7f || !isAlnumUpper(byte(r)) && r != '&' && r != '-' })
+}
+
+func isAlnumUpper(b byte) bool { return b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' }
+
 // listedOf is the market id names among these.
 func listedOf(id string) (Instrument, bool) {
 	if i := slices.IndexFunc(Indices, func(in Instrument) bool { return in.ID == id }); i >= 0 {
@@ -151,6 +184,8 @@ func listedOf(id string) (Instrument, bool) {
 		return krStock(code), true
 	case ex == "TSE" && len(code) == 4 && code[0] >= '1' && code[0] <= '9' && strings.Trim(code, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "":
 		return jpStock(code), true
+	case ex == "NSE" && inCode(code):
+		return inStock(code), true
 	}
 	return Instrument{}, false
 }
@@ -175,7 +210,8 @@ type session struct{ open, close time.Duration }
 
 // sessions are the parts of in's trading day: A shares break for lunch from
 // 11:30 to 13:00, Hong Kong's from 12:00, Tokyo's from 11:30 to 12:30 and
-// closes at 15:30; a currency pair trades the whole day.
+// closes at 15:30; India's trades from 9:15 to 15:30 straight; a currency
+// pair trades the whole day.
 func (in Instrument) sessions() []session {
 	switch {
 	case IsCnFuture(in.ID):
@@ -188,6 +224,8 @@ func (in Instrument) sessions() []session {
 		return []session{{hm(9, 30), hm(12, 0)}, {hm(13, 0), hm(16, 0)}}
 	case in.Loc == tokyo:
 		return []session{{hm(9, 0), hm(11, 30)}, {hm(12, 30), hm(15, 30)}}
+	case in.Loc == kolkata:
+		return []session{{hm(9, 15), hm(15, 30)}}
 	}
 	return nil
 }

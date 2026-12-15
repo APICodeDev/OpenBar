@@ -24,7 +24,7 @@ type watchSection struct{ key, label string }
 
 // sections are the markets the watchlist parts, in their first order.
 var sections = []watchSection{{"crypto", "加密货币"}, {"perp", "永续合约"}, {"futures", "期货"}, {"fx", "外汇"}, {"us", "美股"},
-	{"cn", "A股"}, {"hk", "港股"}, {"kr", "韩股"}, {"jp", "日股"}}
+	{"cn", "A股"}, {"hk", "港股"}, {"kr", "韩股"}, {"jp", "日股"}, {"in", "印股"}}
 
 // venueSections are the data sources that are no asset class of their own: a
 // market of theirs goes into a section of the source, which shows while one of
@@ -48,6 +48,8 @@ func sectionOf(sym string) string {
 		return "kr"
 	case strings.HasPrefix(sym, "TSE:"), sym == "TVC:NI225":
 		return "jp"
+	case strings.HasPrefix(sym, "NSE:"), strings.HasPrefix(sym, "BSE:"):
+		return "in"
 	case market.IsOanda(sym):
 		return "oanda"
 	case market.IsBiquote(sym):
