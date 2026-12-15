@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"os"
 	"path/filepath"
 	"slices"
@@ -335,4 +336,44 @@ func TestStarTheRuler(t *testing.T) {
 	if s := loadSettings(file); !slices.Equal(s.FavTools, []string{"trend", "measure"}) {
 		t.Fatalf("loaded %v", s.FavTools)
 	}
+}
+
+// The floating bar draws a tool's icon as the tools' column does: as large,
+// and as fine.
+func TestFavBarIconsMatchTheToolColumn(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	img := tt.Image()
+	ink := func(label string) (w, h, n int) {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no %q", label)
+		}
+		box := image.Rect(int(r.X+1), int(r.Y+1), int(r.X+r.W-1), int(r.Y+r.H-1))
+		bg := img.RGBAAt(box.Min.X, box.Min.Y)
+		ink := image.Rectangle{}
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			for x := box.Min.X; x < box.Max.X; x++ {
+				c := img.RGBAAt(x, y)
+				if absDiff(c.R, bg.R)+absDiff(c.G, bg.G)+absDiff(c.B, bg.B) > 60 {
+					ink = ink.Union(image.Rect(x, y, x+1, y+1))
+					n++
+				}
+			}
+		}
+		return ink.Dx(), ink.Dy(), n
+	}
+	cw, ch, cn := ink("趋势线")
+	fw, fh, fn := ink("常用 趋势线")
+	if cw != fw || ch != fh || cn != fn {
+		t.Fatalf("the column's trend line icon is %dx%d with %d pixels inked, the bar's %dx%d with %d", cw, ch, cn, fw, fh, fn)
+	}
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
 }

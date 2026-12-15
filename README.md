@@ -137,7 +137,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.18.0) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.18.2) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login or API key for charting, no ads | Account required; paid plans unlock core charting limits |
@@ -169,10 +169,10 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## Download & Quick Start
 
-Download `v0.18.0` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.18.2` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 12+ (Apple Silicon)**: Download `OpenBar-v0.18.0-macos-arm64.dmg` and drag `OpenBar.app` into **Applications** before opening.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.18.0-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **macOS 12+ (Apple Silicon)**: Download `OpenBar-v0.18.2-macos-arm64.dmg` and drag `OpenBar.app` into **Applications** before opening.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.18.2-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
 - **Language & self-updates**: Follows OS locale automatically (English or Simplified Chinese; switchable under **Settings › Canvas › Language**). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### Build from Source
@@ -274,6 +274,13 @@ OpenBar is an MIT-licensed personal project without commercial code-signing cert
 <summary><b>Why aren't candles loading behind a restricted network?</b></summary>
 
 Verify your browser can reach `https://data-api.binance.vision/api/v3/ping`. If blocked, enable your proxy's **System Proxy** and retry; OpenBar reloads OS proxy settings automatically (PAC scripts are not supported; SOCKS proxy is macOS-only).
+
+</details>
+
+<details>
+<summary><b>"Too many requests" or "Too many visits" when switching symbols: will the exchange ban my IP?</b></summary>
+
+Switching a symbol sends 2–3 REST requests (symbol info, candles, and funding for a perpetual) and one WebSocket, far under the exchanges' limits (Binance 6000 weight a minute per IP, Bybit 600 requests per 5 seconds per IP). Once an exchange says too many (HTTP 429/418, Bybit's 10006, 10018 or 403 access too frequent), OpenBar stops asking that exchange for as long as it asks, a minute at least and ten after Bybit's 403, and says so on the chart, so retries never turn a throttle into a ban. Bybit's Too many visits can also come from Bybit being busy as a whole rather than from this computer; it clears by itself.
 
 </details>
 

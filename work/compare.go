@@ -528,7 +528,7 @@ func compareRange(cmps []projectedCompare, from, to int, lo, hi float64, log boo
 // drawCompares strokes every visible comparison line across the plot.
 func drawCompares(p *ui.Painter, cmps []projectedCompare, x func(int) float32, y func(float64) float32, from, to int) {
 	for _, pc := range cmps {
-		strokeSeries(p, x, y, pc.proj, from, to, 0, 1.8, pc.cs.color())
+		strokeSeries(p, x, y, pc.proj, from, to, 0, 1.8, pc.cs.color(), lineSolid)
 	}
 }
 

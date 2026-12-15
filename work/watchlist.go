@@ -24,7 +24,7 @@ type watchSection struct{ key, label string }
 
 // sections are the markets the watchlist parts, in their first order.
 var sections = []watchSection{{"crypto", "加密货币"}, {"perp", "永续合约"}, {"futures", "期货"}, {"fx", "外汇"}, {"us", "美股"},
-	{"cn", "A股"}, {"hk", "港股"}, {"kr", "韩股"}, {"jp", "日股"}}
+	{"cn", "A股"}, {"hk", "港股"}, {"kr", "韩股"}, {"jp", "日股"}, {"in", "印股"}}
 
 // venueSections are the data sources that are no asset class of their own: a
 // market of theirs goes into a section of the source, which shows while one of
@@ -48,6 +48,8 @@ func sectionOf(sym string) string {
 		return "kr"
 	case strings.HasPrefix(sym, "TSE:"), sym == "TVC:NI225":
 		return "jp"
+	case strings.HasPrefix(sym, "NSE:"), strings.HasPrefix(sym, "BSE:"):
+		return "in"
 	case market.IsOanda(sym):
 		return "oanda"
 	case market.IsBiquote(sym):
@@ -751,8 +753,9 @@ const watchBarH = 36
 
 // watchBar heads the watchlist, as TradingView's: the list shown, switched
 // in its menu, where lists of the user's own are made, copied, renamed and
-// deleted; the flag filter; and in a list of the user's own, a button that
-// adds a section. Under it, a name being typed for one of those.
+// deleted; the flag filter; in a list of the user's own, a button that adds
+// a section; the search, the columns and, on the right, the button folding
+// the column away. Under it, a name being typed for one of those.
 func (a *application) watchBar(t *ui.Theme, k palette) {
 	deck := modelValue(a, func() string { return a.set.ActiveDeck })
 	ui.Row().Key("watch-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(watchBarH), mygostyle.NoShrink(true), mygostyle.Padding(0, 8), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center)).Children(func() {
@@ -790,6 +793,9 @@ func (a *application) watchBar(t *ui.Theme, k palette) {
 			a.openSymSearch("")
 		})
 		barButton("watch-columns", lang.T("自选列表的列"), lang.T("选择显示的列"), columnsIcon).Menu(a.watchColsMenu)
+		if a.set.Chart.Watchlist == "" { // the band's sits on its top edge
+			barButton("watch-fold", lang.T("折叠自选列表"), lang.T("折叠自选列表"), chevronIcon).OnClick(func() { a.foldWatch(true) })
+		}
 	})
 	edit := modelValue(a, func() [2]string { return [2]string{a.naming.what, a.naming.old} })
 	ui.DynamicOn(edit.Get, func(target [2]string) {

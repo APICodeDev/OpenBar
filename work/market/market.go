@@ -46,6 +46,9 @@ func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if d, ok := resting(c, req.URL.Host); ok {
+		return nil, restingError(req.URL.Host, d)
+	}
 	// Yahoo answers 429 to curl's and Go's default user agents.
 	req.Header.Set("User-Agent", "Mozilla/5.0")
 	if strings.Contains(u, ".eastmoney.com/") || strings.Contains(u, "/api/qt/") {
@@ -63,7 +66,9 @@ func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {
 		return nil, err
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, &StatusError{Code: res.StatusCode, Text: fmt.Sprintf("%s: %.300s", res.Status, body), RetryAfter: retryAfter(res.Header)}
+		se := &StatusError{Code: res.StatusCode, Text: fmt.Sprintf("%s: %.300s", res.Status, body), RetryAfter: retryAfter(res.Header)}
+		noteThrottle(c, req.URL.Host, se)
+		return nil, se
 	}
 	return body, nil
 }
@@ -77,12 +82,6 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string { return e.Text }
-
-// Throttled is whether the server is turning requests away for their rate:
-// Binance answers 429 to too many and 418 once it has banned the address.
-func (e *StatusError) Throttled() bool {
-	return e.Code == http.StatusTooManyRequests || e.Code == http.StatusTeapot
-}
 
 // A pollDelay waits after each response, so a slow request never shortens
 // the interval before the next one. Each feed loop owns its timer.

@@ -586,6 +586,27 @@ func TestGannBox(t *testing.T) {
 	if takes(inside) || !takes(onLevel) {
 		t.Fatalf("without its background: inside %v, on a level %v", takes(inside), takes(onLevel))
 	}
+	// Its price levels turned off in its settings (#96): the times alone
+	// show, its lines across neither drawn nor taking a click.
+	a.openDrawing(d.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "价格水平（横线和价格）")
+	click(t, tt, "确认")
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	if n := inkIn(tt, ui.Rect{X: lx, Y: ly - 1, W: 30, H: 3}, mygostyle.Hex("#ff9800")); n > 2 {
+		t.Errorf("price levels off: %d pixels of the price level 0.25", n)
+	}
+	if n := inkIn(tt, ui.Rect{X: gx - 1, Y: top + 60, W: 3, H: 30}, mygostyle.Hex("#4caf50")); n < 20 {
+		t.Errorf("price levels off: %d pixels of the time level 0.5", n)
+	}
+	if takes(onLevel) {
+		t.Fatal("price levels off: a click on the hidden level 0.5 took it")
+	}
+	if kept := loadSettings(a.file).Drawings["BTCUSDT"]; len(kept) != 1 || kept[0].PriceLevels != triOff || kept[0].TimeLevels != triDefault {
+		t.Fatalf("kept price levels %v, time levels %v", kept[0].PriceLevels, kept[0].TimeLevels)
+	}
 	tt.Advance(time.Second)
 	dragPlot(tt, a, x1, y1, 40, 20)
 	got := drawings(a)[0]
@@ -593,6 +614,64 @@ func TestGannBox(t *testing.T) {
 		t.Fatalf("its corner dragged: %+v, from %+v", got.Pts, d.Pts)
 	}
 	if kept := loadSettings(a.file).Drawings["BTCUSDT"]; len(kept) != 1 || kept[0].Kind != "gann_box" || !equalPts(kept[0].Pts, got.Pts) {
+		t.Fatalf("kept %+v", kept)
+	}
+}
+
+// A Gann box measuring equal spans of price (#98): its times and its
+// diagonals turned off in its settings, and levels on past 1, it draws its
+// lines across alone, the box's sides and diagonals neither drawn nor
+// taking a click.
+func TestGannBoxPricesOnly(t *testing.T) {
+	a := savedApp(t)
+	a.set.Magnet = false
+	tt := newTester(a, false)
+	click(t, tt, "更多斐波那契工具")
+	click(t, tt, "江恩箱")
+	clickPlot(tt, a, 300, 150)
+	clickPlot(tt, a, 500, 250)
+	d := a.drawingByID(drawings(a)[0].ID)
+	ink := mygostyle.Hex("#ff00ff")
+	d.Color, d.OneColor, d.Back = hexColor(ink), true, triOff
+	d.Levels = []fibLevel{{V: 0}, {V: 0.5}, {V: 0.75}, {V: 1}, {V: 2}, {V: 3}}
+	a.openDrawing(d.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "时间水平（竖线和时间）")
+	click(t, tt, "对角线")
+	click(t, tt, "确认")
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	d = a.drawingByID(d.ID)
+	m := a.mapper()
+	x0, y0 := m.xy(d.Pts[0])
+	x1, y1 := m.xy(d.Pts[1])
+	at := func(fx, fy float32) (float32, float32) { return x0 + (x1-x0)*fx, y0 + (y1-y0)*fy }
+	inked := func(fx, fy, w, h float32) int {
+		x, y := at(fx, fy)
+		wx, wy := win(a, x, y)
+		return inkIn(tt, ui.Rect{X: wx - w/2, Y: wy - h/2, W: w, H: h}, ink)
+	}
+	if n := inked(0.5, 2, 40, 3); n < 20 {
+		t.Errorf("%d pixels of the level 2, below the box", n)
+	}
+	for _, side := range []float32{0, 1} {
+		if n := inked(side, 0.25, 3, 16); n > 2 {
+			t.Errorf("%d pixels of the side at %v", n, side)
+		}
+	}
+	if n := inked(0.3, 0.3, 4, 4) + inked(0.3, 0.7, 4, 4); n > 2 {
+		t.Errorf("%d pixels of the diagonals", n)
+	}
+	takes := func(fx, fy float32) bool {
+		x, y := at(fx, fy)
+		hit, _ := a.hitDrawing(m, x, y)
+		return hit != nil && hit.ID == d.ID
+	}
+	if takes(0, 0.25) || takes(0.3, 0.3) || !takes(0.5, 2) {
+		t.Fatalf("a click on its side %v, its diagonal %v, its level 2 %v", takes(0, 0.25), takes(0.3, 0.3), takes(0.5, 2))
+	}
+	if kept := loadSettings(a.file).Drawings["BTCUSDT"]; len(kept) != 1 || kept[0].TimeLevels != triOff || kept[0].Diagonals != triOff {
 		t.Fatalf("kept %+v", kept)
 	}
 }

@@ -107,6 +107,7 @@ var searchVenues = []struct {
 	{option{"HKEX", "港交所"}, "hk"},
 	{option{"KRX", "韩国交易所"}, "kr"},
 	{option{"TSE", "东京证券交易所"}, "jp"},
+	{option{"NSE", "印度国家证券交易所"}, "in"},
 	{option{"Oanda", "Oanda"}, "oanda"},
 	{option{"Biquote", "Biquote"}, "bq"},
 }
@@ -512,7 +513,7 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 			}
 			query := ui.NewMemo(a.searchQuery)
 			ui.Watch(query.Get, func(q, _ string) {
-				a.loadUS()
+				a.loadStocks()
 				a.searchUS(q)
 				a.searchZh(q)
 			})

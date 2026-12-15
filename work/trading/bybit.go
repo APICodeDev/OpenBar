@@ -161,19 +161,25 @@ func bybitOrder(r map[string]any) Order {
 		Time:         firstText(r, "createTime", "updatedTime"),
 		ReduceOnly:   str(r, "reduceOnly") == "true",
 	}
-	// Bybit reports attached TP/SL as stopOrderType StopLoss/TakeProfit and
-	// trigger-price condition orders (Protect) as Stop. Normalise to the
-	// adapter's canonical stop_loss/take_profit types: the raw "stoploss" was
-	// not in isProtectionType, so ReplaceProtection refused to touch these
-	// orders and could leave a second stop on the venue.
-	if kind := strings.ToLower(str(r, "stopOrderType")); kind == "stoploss" || kind == "takeprofit" || kind == "stop" {
-		o.Algo = true
-		switch kind {
-		case "stoploss", "stop":
-			o.Type = "stop_loss"
-		case "takeprofit":
-			o.Type = "take_profit"
+	// Exits attached with tpslMode read back as StopLoss/TakeProfit. Protect's
+	// trigger-price orders read back as Stop for both kinds; which way the
+	// trigger fires (triggerDirection 1 rise, 2 fall) tells them apart.
+	protective := true
+	switch strings.ToLower(str(r, "stopOrderType")) {
+	case "stoploss":
+		o.Type = "stop_loss"
+	case "takeprofit":
+		o.Type = "take_profit"
+	case "stop":
+		protective = o.ReduceOnly
+		if protective {
+			o.Type = exitKind(o.Side, str(r, "triggerDirection") == "1")
 		}
+	default:
+		protective = false
+	}
+	if protective {
+		o.Algo = true
 		if o.Amount == "" {
 			o.Amount = str(r, "qty")
 		}
@@ -321,7 +327,7 @@ func (c *Client) bybitPlace(ctx context.Context, r OrderRequest) (Order, error) 
 		// One-way accounts reject a non-zero positionIdx; hedge accounts
 		// require one. Query the mode instead of always sending long/short.
 		idx := "0"
-		if mode, e := c.bybitPositionMode(ctx); e == nil && mode == "hedge" {
+		if mode, e := c.bybitPositionMode(ctx, r.Symbol); e == nil && mode == "hedge" {
 			idx = bybitPositionIdx(Position{PositionSide: r.PositionSide}, r.Side)
 		}
 		body["positionIdx"] = idx
@@ -378,7 +384,7 @@ func (c *Client) bybitProtect(ctx context.Context, p Position, price, kind, id s
 	// one. Match bybitPlace by querying the account mode instead of always
 	// deriving long/short from the position side.
 	idx := "0"
-	if mode, e := c.bybitPositionMode(ctx); e == nil && mode == "hedge" {
+	if mode, e := c.bybitPositionMode(ctx, p.Symbol); e == nil && mode == "hedge" {
 		idx = bybitPositionIdx(p, side)
 	}
 	body := map[string]any{
@@ -437,45 +443,26 @@ func (c *Client) bybitLeverages(ctx context.Context, symbol string) ([]LeverageS
 	return out, nil
 }
 
-func (c *Client) bybitPositionMode(ctx context.Context) (string, error) {
-	v, e := c.request(ctx, "GET", "/v5/account/info", nil, nil, "")
+// bybitPositionMode reads the mode off position/list; /v5/account/info has
+// no position mode. Asked for a symbol, Bybit returns its rows even when flat:
+// idx 0 in one-way mode, idx 1 and 2 in hedge mode. Asked by settleCoin alone
+// it lists only open positions, so a flat account reads as one-way.
+func (c *Client) bybitPositionMode(ctx context.Context, symbol string) (string, error) {
+	q := values("category", "linear", "settleCoin", "USDT")
+	if symbol != "" {
+		q = values("category", "linear", "symbol", symbol)
+	}
+	v, e := c.request(ctx, "GET", "/v5/position/list", q, nil, "")
 	if e != nil {
 		return "", e
 	}
-	m, ok := v.(map[string]any)
-	if !ok {
-		return "", errors.New("Invalid Bybit account settings")
-	}
-	switch strings.ToLower(firstText(m, "positionMode", "posMode")) {
-	case "1", "hedge", "long_short_mode":
-		return "hedge", nil
-	case "0", "one_way_mode", "oneway":
-		return "net", nil
-	}
-	// /v5/account/info on standard accounts omits positionMode. Ask the raw
-	// position list: a hedge account returns positionIdx 1/2 rows even with a
-	// zero size, while a one-way account only ever returns idx 0. Judging the
-	// wire rows (not just open positions) lets the first hedge-mode order carry
-	// the required 1/2 instead of being rejected for positionIdx=0.
-	q := values("category", "linear", "settleCoin", "USDT")
-	v2, e := c.request(ctx, "GET", "/v5/position/list", q, nil, "")
-	if e == nil {
-		if rs, re := bybitRows(v2); re == nil {
-			for _, r := range rs {
-				switch str(r, "positionIdx") {
-				case "1", "2":
-					return "hedge", nil
-				}
-			}
-		}
-	}
-	// Fall back to the parsed open positions when the raw rows are unavailable.
-	ps, e := c.bybitPositions(ctx, "")
+	rs, e := bybitRows(v)
 	if e != nil {
-		return "net", nil
+		return "", e
 	}
-	for _, p := range ps {
-		if p.PositionSide != "net" {
+	for _, r := range rs {
+		switch str(r, "positionIdx") {
+		case "1", "2":
 			return "hedge", nil
 		}
 	}

@@ -7,19 +7,15 @@ import (
 	"testing"
 )
 
-// With a blank symbol filter Binance rejects the account-wide userTrades call
-// (-1102) because symbol is mandatory. The adapter must still derive candidate
-// markets from open positions so filled/cancelled orders show up.
+// Binance has no account-wide order history, so with a blank symbol filter
+// the adapter derives candidate markets from open positions and filled or
+// cancelled orders still show up.
 func TestBinanceBlankSymbolHistoryFromPositions(t *testing.T) {
 	queried := map[string]bool{}
 	var mu sync.Mutex
 	routes := map[string]func(*http.Request) (int, string){
 		"GET /fapi/v1/openOrders":     func(*http.Request) (int, string) { return 200, `[]` },
 		"GET /fapi/v1/openAlgoOrders": func(*http.Request) (int, string) { return 200, `[]` },
-		// Real gateway behaviour: no symbol => -1102 rejection.
-		"GET /fapi/v1/userTrades": func(*http.Request) (int, string) {
-			return 400, `{"code":-1102,"msg":"Mandatory parameter 'symbol' was not sent"}`
-		},
 		"GET /fapi/v2/positionRisk": func(*http.Request) (int, string) {
 			return 200, `[{"symbol":"BTCUSDT","positionAmt":"0.01","entryPrice":"30000","markPrice":"31000","unRealizedProfit":"100","marginType":"cross","positionSide":"BOTH","leverage":"5"}]`
 		},
