@@ -747,6 +747,8 @@ func init() {
 		}
 	}
 	series := map[string]func(m *Machine) float64{
+		"chart.bg_color":   func(m *Machine) float64 { return m.env.ChartBG },
+		"chart.fg_color":   func(m *Machine) float64 { return m.env.ChartFG },
 		"last_bar_index":   func(m *Machine) float64 { return float64(m.n - 1) },
 		"last_bar_time":    func(m *Machine) float64 { return float64(m.bars[m.n-1].T) },
 		"timenow":          func(m *Machine) float64 { return float64(time.Now().UnixMilli()) },
