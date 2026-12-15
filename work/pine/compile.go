@@ -36,6 +36,7 @@ type cx struct {
 	refs     []ref // what a tuple's numbers refer to, by place
 	tok      token
 	hist     func(m *Machine, k int) float64 // the value k bars back, for x[k], when it has one of its own
+	past     bool                            // a fixed positive history offset, independent of the current bar
 
 	konst       bool // known as it compiles: kv or ks
 	kv          float64
@@ -1103,6 +1104,7 @@ func (c *compiler) index(x *indexX, sc *scope) (cx, error) {
 		return hist(m, int(k))
 	})
 	out.ref = base.ref
+	out.past = off.konst && off.kv >= 1 && !math.IsInf(off.kv, 0)
 	return out, nil
 }
 
