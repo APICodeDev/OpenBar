@@ -175,6 +175,9 @@ func (a *application) pineEnv() (pine.Env, string) {
 	return a.indEnvFor(a.symbol, ms, closed)
 }
 
+// indEnvFor is what a script knows of sym's chart, and a key that changes
+// with it: the exchange's clock and its trading days, as on TradingView,
+// which starts a pair's day at midnight UTC, and the chart's colors.
 func (a *application) indEnvFor(sym string, ms int64, closed bool) (pine.Env, string) {
 	bg := a.set.Chart.Background.or(a.pal.bg)
 	fg := onColor(bg)
