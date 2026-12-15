@@ -199,11 +199,12 @@ func krakenFuturesSameAmount(a, b string) bool {
 // that means the venue actually performed the operation. Kraken Futures wraps
 // rejections in result:"success", so the envelope alone is not enough: an
 // invalidPrice protection or a filled cancel must surface as an error rather
-// than a silent no-op that leaves a stale or unprotected position.
-func (c *Client) krakenFuturesStatusErr(status map[string]any, accepted ...string) error {
+// than a silent no-op that leaves a stale or unprotected position. A missing
+// status says nothing either way, so the outcome is unknown.
+func (c *Client) krakenFuturesStatusErr(status map[string]any, clientID string, accepted ...string) error {
 	st := strings.ToLower(str(status, "status"))
 	if st == "" {
-		return nil // handled by caller as an unknown outcome
+		return &UnknownOutcome{ClientID: clientID}
 	}
 	for _, want := range accepted {
 		if st == want {
@@ -577,14 +578,7 @@ func (c *Client) krakenFuturesPlace(ctx context.Context, r OrderRequest) (Order,
 		return Order{}, &UnknownOutcome{ClientID: r.ClientID}
 	}
 	send := obj(m["sendStatus"])
-	if len(send) == 0 {
-		return Order{}, &UnknownOutcome{ClientID: r.ClientID}
-	}
-	// The envelope's result can be "success" while the sent order was rejected
-	// (e.g. insufficientAvailableFunds). Only status == "placed" means the
-	// venue accepted the order; treating anything else as placed would show a
-	// failed close or protective order as a success.
-	if e := c.krakenFuturesStatusErr(send, "placed"); e != nil {
+	if e := c.krakenFuturesStatusErr(send, r.ClientID, "placed"); e != nil {
 		return Order{}, e
 	}
 	flat := flattenKrakenFuturesOrder(send)
@@ -617,16 +611,9 @@ func (c *Client) krakenFuturesCancel(ctx context.Context, o Order) error {
 	if !ok {
 		return errors.New("Invalid Kraken Futures cancel response")
 	}
-	status := obj(m["cancelStatus"])
-	if len(status) == 0 || str(status, "status") == "" {
-		return errors.New("Kraken Futures cancel was not acknowledged")
-	}
 	// "filled" means the order completed and cannot be cancelled: the user
 	// would otherwise believe a live position was flattened when it was not.
-	if e := c.krakenFuturesStatusErr(status, "cancelled", "canceled"); e != nil {
-		return e
-	}
-	return nil
+	return c.krakenFuturesStatusErr(obj(m["cancelStatus"]), o.ClientID, "cancelled", "canceled")
 }
 
 func (c *Client) krakenFuturesProtect(ctx context.Context, p Position, price, kind, id string) (Order, error) {
@@ -653,13 +640,7 @@ func (c *Client) krakenFuturesProtect(ctx context.Context, p Position, price, ki
 		return Order{}, &UnknownOutcome{ClientID: id}
 	}
 	send := obj(m["sendStatus"])
-	if len(send) == 0 {
-		return Order{}, &UnknownOutcome{ClientID: id}
-	}
-	// A rejected protective order (e.g. status=invalidPrice) must not be
-	// reported as placed: the position would look protected while no stop
-	// exists on the venue.
-	if e := c.krakenFuturesStatusErr(send, "placed"); e != nil {
+	if e := c.krakenFuturesStatusErr(send, id, "placed"); e != nil {
 		return Order{}, e
 	}
 	o := krakenFuturesOrder(flattenKrakenFuturesOrder(send))
