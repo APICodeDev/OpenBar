@@ -81,7 +81,9 @@ func TestGateOrderHistoryFields(t *testing.T) {
 			return 200, `[{"id":36028843971581099,"contract":"BTC_USDT","size":-1,"left":0,"price":"0","fill_price":"46691.1","status":"finished","finish_as":"filled","text":"t-client1","create_time":1796974640}]`
 		},
 		"GET /api/v4/futures/usdt/price_orders": func(r *http.Request) (int, string) {
-			return 200, `[{"id":2131281870762020864,"status":"finished","finish_as":"cancelled","trigger":{"price":"23432","rule":2},"initial":{"contract":"BTC_USDT","size":1,"price":"0","text":"t-sl1","is_reduce_only":true},"filled_size":"0","create_time":1796972169}]`
+			// A long's exits sell: the stop fires on a fall (rule 2), the
+			// take-profit on a rise (rule 1).
+			return 200, `[{"id":2131281870762020864,"status":"finished","finish_as":"cancelled","trigger":{"price":"23432","rule":2},"initial":{"contract":"BTC_USDT","size":-1,"price":"0","text":"t-sl1","is_reduce_only":true},"filled_size":"0","create_time":1796972169},{"id":2131281870762020865,"status":"finished","finish_as":"cancelled","trigger":{"price":"70000","rule":1},"initial":{"contract":"BTC_USDT","size":-1,"price":"0","text":"t-tp1","is_reduce_only":true},"filled_size":"0","create_time":1796972170}]`
 		},
 	}
 	c := newRoutedClient(t, Config{Exchange: Gate, Market: Perpetual, APIKey: "k", Secret: "s"}, routes)
@@ -89,7 +91,7 @@ func TestGateOrderHistoryFields(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(orders) != 2 {
+	if len(orders) != 3 {
 		t.Fatalf("orders = %+v", orders)
 	}
 	o := orders[0]
@@ -97,10 +99,13 @@ func TestGateOrderHistoryFields(t *testing.T) {
 		t.Fatalf("regular order = %+v", o)
 	}
 	sl := orders[1]
-	if sl.Symbol != "BTCUSDT" || sl.Side != "buy" || sl.Amount != "1" || sl.TriggerPrice != "23432" || !sl.Algo || sl.Type != "stop_loss" || !sl.ReduceOnly {
+	if sl.Symbol != "BTCUSDT" || sl.Side != "sell" || sl.Amount != "1" || sl.TriggerPrice != "23432" || !sl.Algo || sl.Type != "stop_loss" || !sl.ReduceOnly {
 		t.Fatalf("price order = %+v", sl)
 	}
 	if sl.ClientID != "sl1" || sl.Filled != "0" || sl.Status != "cancelled" {
 		t.Fatalf("price order detail = %+v", sl)
+	}
+	if tp := orders[2]; tp.Type != "take_profit" || tp.TakeProfit != "70000" || tp.StopLoss != "" {
+		t.Fatalf("take-profit read back as %+v", tp)
 	}
 }
