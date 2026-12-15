@@ -343,7 +343,6 @@ func TestExchangeTradingBitgetAccountModesKeepSeparateKeys(t *testing.T) {
 	shot(t, tt, "exchange-trading-bitget-uta-zh")
 }
 
-
 func TestExchangeTradingCoinbaseGroupSharesTabButKeepsBothMarkets(t *testing.T) {
 	a, _ := tradingTestApp()
 	if coinbaseGroupExchange(trading.Spot) != trading.Coinbase || coinbaseGroupExchange(trading.Perpetual) != trading.CoinbaseInt {

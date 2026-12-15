@@ -157,7 +157,9 @@ func FetchDepth(ctx context.Context, httpClient *http.Client, sym string, limit 
 		if err != nil {
 			return OrderBook{}, fmt.Errorf("bybit depth: %w", err)
 		}
-		return parseBybitDepth(sym, body)
+		book, err := parseBybitDepth(sym, body)
+		noteThrottle(httpClient, bybitHost, err)
+		return book, err
 
 	case IsPerp(sym):
 		lim := binancePerpDepthLimit(limit)

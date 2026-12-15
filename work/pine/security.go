@@ -84,6 +84,7 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 		lookahead: func(*Machine) bool { return false },
 	}
 	c.s.nsec++
+	lookahead := false
 	for _, p := range []struct {
 		name string
 		at   int
@@ -97,7 +98,7 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 			if v.k == kFloat {
 				*p.fn = func(m *Machine) bool { return truth(v.f(m)) }
 				if p.name == "lookahead" && (!v.konst || truth(v.kv)) {
-					c.s.securityLookahead = true
+					lookahead = true
 				}
 			}
 		}
@@ -109,6 +110,7 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 	cc := &compiler{s: sub, funcs: c.funcs, methods: c.methods, types: c.types, global: &scope{vars: map[string]*variable{}},
 		lazy: c.lazy, version: c.version, assigned: c.assigned, outer: sc, inOuter: map[string]bool{}}
 	var v cx
+	confirmed := true
 	if tu, ok := ex.(*tupleX); ok { // [close[1], time[1]]
 		xs := make([]cx, len(tu.xs))
 		for j, e := range tu.xs {
@@ -118,6 +120,7 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 			if xs[j].k != kFloat {
 				return cx{}, errAt(e.at(), "request.security 的表达式要是数或 [a, b] 这样的几个数")
 			}
+			confirmed = confirmed && xs[j].past
 		}
 		v = cx{k: kTuple, n: len(xs), tu: func(m *Machine) []float64 {
 			out := make([]float64, len(xs))
@@ -128,6 +131,8 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 		}}
 	} else if v, err = cc.expr(ex, cc.global); err != nil {
 		return cx{}, err
+	} else {
+		confirmed = v.past
 	}
 	switch v.k {
 	case kFloat:
@@ -155,7 +160,9 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 	c.s.wallClock = c.s.wallClock || sub.wallClock
 	c.s.globalTail = c.s.globalTail || sub.globalTail
 	c.s.lastHistory = c.s.lastHistory || sub.lastHistory
-	c.s.securityLookahead = c.s.securityLookahead || sub.securityLookahead
+	// Prior-bar expressions stay fixed within a developing bucket. Nested
+	// lookahead can still repaint that history, so retain its invalidation.
+	c.s.securityLookahead = c.s.securityLookahead || lookahead && !confirmed || sub.securityLookahead
 	call.sub = sub
 	if v.k == kFloat {
 		out := numX(func(m *Machine) float64 { return m.secValue(call, 0) })
