@@ -564,7 +564,11 @@ func hlOrderFromInfo(r map[string]any, history bool) Order {
 	}
 	if !history && (str(r, "isTrigger") == "true" || positive(o.TriggerPrice)) {
 		o.Algo = true
-		if !isProtectionType(o.Type) {
+		// frontendOpenOrders spells the kind out: "Stop Market", "Take Profit
+		// Limit", ...
+		if strings.Contains(o.Type, "take profit") {
+			o.Type = "take_profit"
+		} else {
 			o.Type = "stop_loss"
 		}
 		setExitTrigger(&o)
@@ -732,12 +736,7 @@ func (c *Client) hlPlace(ctx context.Context, r OrderRequest) (Order, error) {
 			return Order{}, errors.New("Invalid Hyperliquid spot quote amount")
 		}
 	}
-	var size string
-	if c.cfg.Market == Spot {
-		size, e = hlSpotWireSize(amount, szDecimals)
-	} else {
-		size, e = hlWireFloat(amount)
-	}
+	size, e := hlWireSize(amount, szDecimals)
 	if e != nil {
 		return Order{}, e
 	}

@@ -147,7 +147,8 @@ func TestHLWirePriceTick(t *testing.T) {
 		"0.0467234": "0.046723",
 	}
 	for in, want := range cases {
-		// szDecimals=0 applies no extra decimal cap, isolating the 5-figure rule.
+		// szDecimals=0 allows 6 decimals, more than these need: only the
+		// 5-figure rule applies.
 		got, e := hlWirePrice(in, 0)
 		if e != nil || got != want {
 			t.Errorf("hlWirePrice(%s, 0) = %s, %v; want %s", in, got, e, want)
@@ -172,6 +173,49 @@ func TestHLWirePriceRespectsSzDecimals(t *testing.T) {
 		if e != nil || got != want {
 			t.Errorf("hlWirePrice(%s, 1) = %s, %v; want %s", in, got, e, want)
 		}
+	}
+	// szDecimals=0 still caps a perp price at 6 decimals.
+	if got, e := hlWirePrice("0.00123456", 0); e != nil || got != "0.001235" {
+		t.Errorf("hlWirePrice(0.00123456, 0) = %s, %v; want 0.001235", got, e)
+	}
+}
+
+// A perp size is cut to the coin's szDecimals: the venue rejects BTC sizes
+// with more than 5 decimals, and cutting down keeps within the amount asked.
+func TestHLPerpSizeFollowsSzDecimals(t *testing.T) {
+	secret := "012345678901234567890123456789012345678901234567890123456789abcd"
+	var wireSize string
+	routes := map[string]func(*http.Request) (int, string){
+		"POST /info type=meta": func(*http.Request) (int, string) {
+			return 200, `{"universe":[{"name":"BTC","szDecimals":5,"maxLeverage":50}]}`
+		},
+		"POST /info type=userRole": func(*http.Request) (int, string) {
+			return 200, `{"role":"agent","user":"0x0000000000000000000000000000000000000001"}`
+		},
+		"POST /exchange": func(r *http.Request) (int, string) {
+			b, _ := io.ReadAll(r.Body)
+			var env struct {
+				Action struct {
+					Orders []struct {
+						Size string `json:"s"`
+					} `json:"orders"`
+				} `json:"action"`
+			}
+			if e := json.Unmarshal(b, &env); e == nil && len(env.Action.Orders) == 1 {
+				wireSize = env.Action.Orders[0].Size
+			}
+			return 200, `{"status":"ok","response":{"data":{"statuses":[{"resting":{"oid":9,"status":"new"}}]}}}`
+		},
+	}
+	c, e := NewClient(Config{Exchange: Hyperliquid, Market: Perpetual, APIKey: "0x0000000000000000000000000000000000000001", Secret: secret}, &http.Client{Transport: bodyAwareRoundTripper{routes: routes}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e := c.Place(context.Background(), OrderRequest{Symbol: "BTCUSDT", Side: "buy", Type: "limit", Amount: "0.0012399", Price: "60000", ClientID: "c1"}); e != nil {
+		t.Fatalf("place: %v", e)
+	}
+	if wireSize != "0.00123" {
+		t.Fatalf("wire size = %q, want 0.00123", wireSize)
 	}
 }
 

@@ -314,11 +314,17 @@ func TestKrakenHistoryOrdersNestedDescr(t *testing.T) {
 	}
 }
 
-func TestBybitAccountInfoPositionModeAndLeverage(t *testing.T) {
+// /v5/account/info has no position mode; position/list does. Asked by symbol
+// it returns the idx 1 and 2 rows even when flat, asked by settleCoin only
+// the positions that are open.
+func TestBybitPositionModeAndLeverage(t *testing.T) {
 	var placeIdx string
 	routes := map[string]func(*http.Request) (int, string){
-		"GET /v5/account/info": func(r *http.Request) (int, string) {
-			return 200, `{"retCode":0,"result":{"positionMode":1}}`
+		"GET /v5/position/list": func(r *http.Request) (int, string) {
+			if r.URL.Query().Get("symbol") == "BTCUSDT" {
+				return 200, `{"retCode":0,"result":{"list":[{"symbol":"BTCUSDT","side":"","size":"0","positionIdx":1},{"symbol":"BTCUSDT","side":"","size":"0","positionIdx":2}]}}`
+			}
+			return 200, `{"retCode":0,"result":{"list":[{"symbol":"ETHUSDT","side":"Buy","size":"1","positionIdx":1}]}}`
 		},
 		"GET /v5/market/instruments-info": func(r *http.Request) (int, string) {
 			if r.URL.Query().Get("symbol") != "BTCUSDT" {

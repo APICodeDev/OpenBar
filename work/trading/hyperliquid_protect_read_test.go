@@ -12,7 +12,7 @@ func TestHLFrontendOpenOrderIsProtection(t *testing.T) {
 		"side":       "S",
 		"sz":         "0.01",
 		"limitPx":    "55000",
-		"orderType":  "stop",
+		"orderType":  "Stop Market",
 		"isTrigger":  true,
 		"triggerPx":  "56000",
 		"reduceOnly": true,
@@ -25,6 +25,18 @@ func TestHLFrontendOpenOrderIsProtection(t *testing.T) {
 	}
 	if o.TriggerPrice != "56000" || o.StopLoss != "56000" {
 		t.Fatalf("trigger fields: TriggerPrice=%q StopLoss=%q", o.TriggerPrice, o.StopLoss)
+	}
+}
+
+// frontendOpenOrders names a take-profit "Take Profit Market" or "Take Profit
+// Limit"; it must not read back as a stop-loss.
+func TestHLFrontendOpenOrderTakeProfit(t *testing.T) {
+	o := hlOrderFromInfo(map[string]any{
+		"oid": 10, "coin": "BTC", "side": "S", "sz": "0.01", "limitPx": "70000",
+		"orderType": "Take Profit Market", "isTrigger": true, "triggerPx": "70000", "reduceOnly": true,
+	}, false)
+	if !o.Algo || o.Type != "take_profit" || o.TakeProfit != "70000" || o.StopLoss != "" {
+		t.Fatalf("take-profit read back as %+v", o)
 	}
 }
 

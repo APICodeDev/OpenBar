@@ -11,9 +11,6 @@ import (
 func TestBybitProtectOneWayPositionIdx(t *testing.T) {
 	var gotIdx string
 	routes := map[string]func(*http.Request) (int, string){
-		"GET /v5/account/info": func(r *http.Request) (int, string) {
-			return 200, `{"retCode":0,"result":{"positionMode":0}}`
-		},
 		"GET /v5/position/list": func(r *http.Request) (int, string) {
 			return 200, `{"retCode":0,"result":{"list":[{"symbol":"BTCUSDT","side":"Buy","size":"0.01","positionIdx":0,"markPrice":"60000","marginMode":"cross","leverage":"5"}]}}`
 		},

@@ -161,7 +161,7 @@ func TestHyperliquidSpotWireRounding(t *testing.T) {
 	if got, e := hlSpotWirePrice("0.00004659", 1); e != nil || strings.Count(strings.TrimPrefix(got, "0."), "")-1 > 7 {
 		t.Fatalf("spot price decimals = %q, %v", got, e)
 	}
-	if got, e := hlSpotWireSize("10.4", 0); e != nil || got != "10" {
+	if got, e := hlWireSize("10.4", 0); e != nil || got != "10" {
 		t.Fatalf("spot size = %q, %v", got, e)
 	}
 }
