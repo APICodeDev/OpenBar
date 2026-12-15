@@ -678,3 +678,77 @@ func TestIndicatorsDialogPages(t *testing.T) {
 		t.Fatal("我的脚本 has not the script buttons, or lists the built-in kinds")
 	}
 }
+
+// A line's style is set in the settings, kept, and drawn: dashes leave gaps
+// along the line where a solid one runs on, dots more of them. A plot drawn
+// as circles has no line to style.
+func TestIndicatorLineStyle(t *testing.T) {
+	a, dir := customApp(t)
+	write(t, filepath.Join(dir, "flat.pine"), `//@version=6
+indicator("Flat")
+plot(1, "Flat", color=#00ff00, linewidth=2)
+plot(close, "Dots", color=#ff0000, style=plot.style_circles)
+`)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, true)
+	k, _ := kindOf("pine:flat")
+	a.addIndicator(k)
+	ind := findInd(a, "pine:flat")
+	tt := newTester(a, true)
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	tt.Frame()
+	// gaps counts the breaks in the green line across the middle of the plot.
+	gaps := func() int {
+		t.Helper()
+		tt.Frame()
+		m := a.mapper()
+		_, panes := a.layout(a.boxH - timeH)
+		pv := a.paneView(ind.ID)
+		_, y := win(a, 0, panes[0].y+pv.shown.y(1, pv.ax))
+		x0, _ := win(a, m.w*0.2, 0)
+		x1, _ := win(a, m.w*0.8, 0)
+		img := tt.Image()
+		n, was := 0, true
+		for x := int(x0); x <= int(x1); x++ {
+			c := img.RGBAAt(x, int(y))
+			on := c.G > 150 && c.R < 80
+			if was && !on {
+				n++
+			}
+			was = on
+		}
+		return n
+	}
+	if n := gaps(); n != 0 {
+		t.Fatalf("a solid line has %d gaps", n)
+	}
+	a.openIndicator(ind.ID)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find(lang.F("%s线型", "Dots")); ok {
+		t.Fatal("a plot of circles has a line style")
+	}
+	click(t, tt, lang.F("%s线型", "Flat"))
+	click(t, tt, lang.T("虚线"))
+	click(t, tt, lang.T("确认"))
+	ind = findInd(a, "pine:flat")
+	if !slices.Equal(ind.Styles, []int{lineDashed, lineSolid}) {
+		t.Fatalf("styles %v", ind.Styles)
+	}
+	dashed := gaps()
+	if dashed < 10 {
+		t.Fatalf("a dashed line has %d gaps", dashed)
+	}
+	shot(t, tt, "indicator-line-dashed")
+	ind.Styles[0] = lineDotted
+	a.cell.repaintData()
+	if dotted := gaps(); dotted <= dashed {
+		t.Fatalf("dotted %d gaps, dashed %d", dotted, dashed)
+	}
+	ind.Styles = []int{lineSolid, 7}
+	ind.fix()
+	if ind.Styles != nil {
+		t.Fatalf("solid or unknown styles kept: %v", ind.Styles)
+	}
+}

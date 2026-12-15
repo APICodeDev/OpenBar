@@ -1059,6 +1059,7 @@ func strokePlot(cv canvas, ind *indicator, k *indKind, s *series, j, style, i0, 
 	breaks := style == pine.StyleLineBr || style == pine.StyleStepBr || style == pine.StyleAreaBr
 	step := style == pine.StyleStep || style == pine.StyleStepBr
 	l := liner{p: cv.p, w: w}
+	l.on, l.off = dashOf(ind.lineStyle(j), w)
 	open := false // a run in l.c has begun
 	flush := func() {
 		l.lift()

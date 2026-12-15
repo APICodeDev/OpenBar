@@ -573,6 +573,7 @@ var en = map[string]string{
 	"零轴下方":               "Below zero",
 	"%s%s颜色":             "%s %s color",
 	"%s线色":               "%s line color",
+	"%s线型":               "%s line style",
 	"线色":                 "Line color",
 	"编辑代码":               "Edit code",
 	"线宽 %g":              "Width %g",

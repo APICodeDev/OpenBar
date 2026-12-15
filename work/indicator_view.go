@@ -1097,10 +1097,22 @@ func (a *application) indicatorStyleSection(t *ui.Theme, k palette, kind *indKin
 		on := !ind.plotHidden(kind, j)
 		set := func(v bool) { ind.setPlotHidden(len(kind.plots), j, !v) }
 		title := lang.T(pl.name)
+		// A line's style, as TradingView's: a script's plot drawn as bars,
+		// circles or crosses has none.
+		lineStyle := func() {
+			if sc != nil && j < len(sc.Plots) && !slices.Contains(strokedStyles, sc.Plots[j].Style) {
+				return
+			}
+			a.dropdown(key+"-style", lineStyles, strconv.Itoa(ind.lineStyle(j)), func(v string) {
+				st, _ := strconv.Atoi(v)
+				ind.setLineStyle(len(kind.plots), j, st)
+			}).Style(mygostyle.Width(96), mygostyle.MinWidth(96)).Label(lang.F("%s线型", title))
+		}
 		if pl.dynamic {
 			toggleRow(key+"-vis", title, on, set, func() {
 				ui.Text(lang.T("颜色随脚本")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Width(60))
 				widthButtons(t, k, key+"-width", ind.Widths[j], func(w float64) { ind.Widths[j] = w })
+				lineStyle()
 			})
 			continue
 		}
@@ -1118,6 +1130,7 @@ func (a *application) indicatorStyleSection(t *ui.Theme, k palette, kind *indKin
 		toggleRow(key+"-vis", title, on, set, func() {
 			a.well(key+"-color", ind.color(kind, j), func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s线色", title)).Tooltip(lang.T("线色"))
 			widthButtons(t, k, key+"-width", ind.Widths[j], func(w float64) { ind.Widths[j] = w })
+			lineStyle()
 		})
 	}
 	if sc == nil {
@@ -1161,6 +1174,9 @@ func (a *application) indicatorStyleSection(t *ui.Theme, k palette, kind *indKin
 		}
 	}
 }
+
+// strokedStyles are the plot styles of a script's drawn as a line.
+var strokedStyles = []int{pine.StyleLine, pine.StyleLineBr, pine.StyleStep, pine.StyleStepBr, pine.StyleArea, pine.StyleAreaBr}
 
 // widthButtons are buttons for line widths 1 to 4, each drawing its width;
 // set takes the one clicked.
