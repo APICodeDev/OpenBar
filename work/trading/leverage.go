@@ -40,6 +40,8 @@ func (c *Client) AccountLeverages(ctx context.Context, symbol string) ([]Leverag
 		return c.gateLeverages(ctx, symbol)
 	case Coinbase:
 		return c.coinbaseLeverages(ctx, symbol)
+	case CoinbaseInt:
+		return c.coinbaseIntLeverages(ctx, symbol)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaLeverages(ctx, symbol)
