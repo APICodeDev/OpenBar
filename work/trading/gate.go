@@ -12,16 +12,23 @@ import (
 // contract counts (each contract holds quanto_multiplier base coins), which
 // is why the lot book marks Gate perps as Contracts.
 
-// gateFinishReject returns the finish_as reason when Gate acknowledged an
-// order but immediately cancelled it. An id in the response does not mean the
-// order is live: these reasons all mean the venue did not accept the order.
-func gateFinishReject(ack map[string]any) string {
-	switch strings.ToLower(str(ack, "finish_as")) {
-	case "", "filled", "partial_filled":
+// gateCancelled returns finish_as when Gate acknowledged an order but ended
+// it with nothing filled (reduce_only, depth_not_enough, small, ioc, ...).
+// A resting order (status open, spot finish_as "open") and an IOC that filled
+// part of its size before the cancel are live trades, not rejections.
+func gateCancelled(ack map[string]any) string {
+	reason := str(ack, "finish_as")
+	switch strings.ToLower(reason) {
+	case "", "open", "filled":
 		return ""
-	default:
-		return str(ack, "finish_as")
 	}
+	if strings.ToLower(str(ack, "status")) == "open" || positive(str(ack, "filled_amount")) {
+		return ""
+	}
+	if size, left := str(ack, "size"), str(ack, "left"); number(size) && number(left) && compare(abs(size), abs(left)) > 0 {
+		return ""
+	}
+	return reason
 }
 
 // gateSymbol converts OpenBar's BTCUSDT into Gate's BTC_USDT without
@@ -99,7 +106,7 @@ func gateOrder(r map[string]any, contract bool) Order {
 		ClientID:     strings.TrimPrefix(firstText(r, "client_order_id", "text"), "t-"),
 		Symbol:       firstText(r, "contract", "symbol", "currency_pair"),
 		Side:         side,
-		Amount:       size,
+		Amount:       abs(size),
 		Price:        price,
 		AvgPrice:     fillPrice,
 		Filled:       filled,
@@ -232,10 +239,8 @@ func (c *Client) gateOrders(ctx context.Context, symbol string, history bool) ([
 			}
 			o := gateOrder(gatePriceOrder(r), true)
 			o.Algo = true
-			// isProtectionType does not recognise "trigger", so a price order
-			// read back as trigger could not be found by ReplaceProtection and
-			// a second stop was left on the venue. Use a canonical stop type.
-			o.Type = "stop_loss"
+			// trigger.rule 1 fires when the price rises to it, 2 when it falls.
+			o.Type = exitKind(o.Side, str(obj(r["trigger"]), "rule") == "1")
 			setExitTrigger(&o)
 			out = append(out, o)
 		}
@@ -373,10 +378,7 @@ func (c *Client) gatePlace(ctx context.Context, r OrderRequest) (Order, error) {
 	if e != nil {
 		return Order{}, e
 	}
-	// Gate can acknowledge an order with an id yet cancel it immediately;
-	// finish_as carries the reason (reduce_only, depth_not_enough, small, ioc,
-	// ...). Reporting that as a success hides a failed close or entry.
-	if reason := gateFinishReject(ack); reason != "" {
+	if reason := gateCancelled(ack); reason != "" {
 		return Order{}, &APIError{Exchange: Gate, Code: reason, Message: c.redact(reason)}
 	}
 	o := Order{ID: str(ack, "id"), ClientID: r.ClientID}

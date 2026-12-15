@@ -302,10 +302,7 @@ func strokeLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color, sty
 		l.flush()
 		return
 	}
-	on, off := max(4, 3*w), max(3, 2*w)
-	if style == lineDotted {
-		on, off = w, max(2, 1.6*w)
-	}
+	on, off := dashOf(style, w)
 	dx, dy := x1-x0, y1-y0
 	n := float32(math.Hypot(float64(dx), float64(dy)))
 	if n == 0 {
@@ -327,6 +324,18 @@ func strokeLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color, sty
 		seg(x0+dx*a, y0+dy*a, x0+dx*b, y0+dy*b)
 	}
 	l.flush()
+}
+
+// dashOf is how long a dash and the gap after it are in a line w wide of
+// style: 0, 0 for a solid one.
+func dashOf(style int, w float32) (on, off float32) {
+	switch style {
+	case lineDashed:
+		return max(4, 3*w), max(3, 2*w)
+	case lineDotted:
+		return w, max(2, 1.6*w)
+	}
+	return 0, 0
 }
 
 // clipSeg is the part of the segment from x0, y0 to x1, y1 inside the box

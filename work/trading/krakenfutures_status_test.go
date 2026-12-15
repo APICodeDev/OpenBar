@@ -49,3 +49,22 @@ func TestKrakenFuturesCancelFilledIsError(t *testing.T) {
 		t.Fatal("filled cancel returned no error")
 	}
 }
+
+// A sendStatus without a status says nothing about the order: it is neither
+// placed nor rejected, so Place and Protect report an unknown outcome.
+func TestKrakenFuturesSendWithoutStatusIsUnknown(t *testing.T) {
+	routes := map[string]func(*http.Request) (int, string){
+		"POST /derivatives/api/v3/sendorder": func(*http.Request) (int, string) {
+			return 200, `{"result":"success","sendStatus":{"order_id":"o1"}}`
+		},
+	}
+	c := newRoutedClient(t, Config{Exchange: KrakenFutures, Market: Perpetual, APIKey: "api-key", Secret: "dGVzdC1zZWNyZXQ="}, routes)
+	_, e := c.Place(context.Background(), OrderRequest{Symbol: "PF_XBTUSD", Side: "buy", Type: "market", Amount: "1", ClientID: "e1"})
+	if _, ok := e.(*UnknownOutcome); !ok {
+		t.Errorf("Place = %v, want UnknownOutcome", e)
+	}
+	_, e = c.krakenFuturesProtect(context.Background(), Position{Symbol: "PF_XBTUSD", Side: "long", Amount: "1"}, "55000", "stop_loss", "sl1")
+	if _, ok := e.(*UnknownOutcome); !ok {
+		t.Errorf("Protect = %v, want UnknownOutcome", e)
+	}
+}

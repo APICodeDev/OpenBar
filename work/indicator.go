@@ -235,6 +235,7 @@ type indicator struct {
 	Colors  []hexColor      // by plot; unset, the kind's
 	Downs   []hexColor      // by plot, a bar plot's second color
 	Widths  []float64       // by plot
+	Styles  []int           `json:",omitempty"` // by plot: lineSolid, lineDashed or lineDotted; nil, all solid
 	PlotOff []bool          `json:",omitempty"` // by plot; true hides plot j
 	Hide    map[string]bool `json:",omitempty"` // script layer keys hidden
 	Hidden  bool
@@ -242,6 +243,10 @@ type indicator struct {
 	Source  string  `json:",omitempty"` // a key of sources, "" the close
 	Offset  float64 `json:",omitempty"` // bars the plots are drawn to the right
 	Toggles bool    `json:",omitempty"` // its switches shown under its legend row: see switches
+	// NoScale keeps an overlay out of the price axis's auto scale, as
+	// TradingView's "No scale": the candles fill the chart, and it runs off
+	// it where it strays.
+	NoScale bool `json:",omitempty"`
 }
 
 // switches are the places of k's parameters that are on or off, a script's
@@ -361,6 +366,18 @@ func (ind *indicator) fix() bool {
 		}
 	}
 	ind.Colors, ind.Downs, ind.Widths = cs, ds, ws
+	if len(ind.Styles) > 0 {
+		st := make([]int, len(k.plots))
+		for j := range st {
+			if j < len(ind.Styles) && ind.Styles[j] >= lineSolid && ind.Styles[j] <= lineDotted {
+				st[j] = ind.Styles[j]
+			}
+		}
+		ind.Styles = nil
+		if slices.ContainsFunc(st, func(s int) bool { return s != lineSolid }) {
+			ind.Styles = st
+		}
+	}
 	if len(ind.PlotOff) > 0 {
 		po := make([]bool, len(k.plots))
 		copy(po, ind.PlotOff)
@@ -418,7 +435,7 @@ func fixIndicators(list []indicator) []indicator {
 
 func cloneIndicator(ind indicator) indicator {
 	ind.Params, ind.Colors, ind.Downs, ind.Widths = slices.Clone(ind.Params), slices.Clone(ind.Colors), slices.Clone(ind.Downs), slices.Clone(ind.Widths)
-	ind.PlotOff, ind.Hide = slices.Clone(ind.PlotOff), maps.Clone(ind.Hide)
+	ind.PlotOff, ind.Hide, ind.Styles = slices.Clone(ind.PlotOff), maps.Clone(ind.Hide), slices.Clone(ind.Styles)
 	return ind
 }
 

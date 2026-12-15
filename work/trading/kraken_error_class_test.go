@@ -58,3 +58,19 @@ func TestKrakenExplicitRejectIsNotUnknown(t *testing.T) {
 		t.Fatalf("explicit rejection = %v, want APIError", e)
 	}
 }
+
+// A gateway error page (Cloudflare's 502/504 HTML) arrives after the request
+// left: the write may have reached Kraken, so its outcome is unknown.
+func TestKrakenWriteGatewayPageIsUnknown(t *testing.T) {
+	routes := map[string]func(*http.Request) (int, string){
+		"POST /0/private/AddOrder": func(*http.Request) (int, string) {
+			return 502, `<html><head><title>502 Bad Gateway</title></head></html>`
+		},
+	}
+	c := krakenTestClient(routeRoundTripper{routes: routes})
+	_, e := c.Place(context.Background(), OrderRequest{Symbol: "XBTUSD", Side: "buy", Type: "market", Amount: "0.01", ClientID: "ob1234567890abcdef12345678"})
+	var unknown *UnknownOutcome
+	if !errors.As(e, &unknown) {
+		t.Fatalf("write behind a gateway error page = %v, want UnknownOutcome", e)
+	}
+}

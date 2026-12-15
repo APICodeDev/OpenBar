@@ -416,22 +416,6 @@ func (a *application) canAlertIndicator(kind *indKind) bool {
 	return slices.ContainsFunc(kind.plots, func(pl plotDef) bool { return !pl.hidden })
 }
 
-func (a *application) indEnvFor(sym, ivKey string, closed bool) (pine.Env, string) {
-	iv, _ := intervalOf(ivKey)
-	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), Loc: time.UTC,
-		DayOf: midnights(time.UTC), LastClosed: closed}
-	if in, ok := market.InstrumentOf(sym); ok {
-		env.DayOf, env.Loc = in.SessionStart, newYork
-		switch {
-		case in.Loc != nil:
-			env.Loc = in.Loc
-		case in.Future:
-			env.Loc = chicago
-		}
-	}
-	return env, fmt.Sprint(sym, iv.ms, env.Tick, closed)
-}
-
 func (a *application) evalIndAlertSeries(al *priceAlert, kind *indKind, bars []market.Bar, closed bool) *series {
 	a.syncIndicatorAlerts()
 	if a.indAlertSeries == nil {
@@ -449,7 +433,8 @@ func (a *application) evalIndAlertSeries(al *priceAlert, kind *indKind, bars []m
 	var env pine.Env
 	var envKey string
 	if kind.script != nil {
-		env, envKey = a.indEnvFor(al.Symbol, cmp.Or(al.Interval, a.interval), closed)
+		iv, _ := intervalOf(cmp.Or(al.Interval, a.interval))
+		env, envKey = a.indEnvFor(al.Symbol, iv.ms, closed)
 	}
 	s.update(kind, params, al.IndSource, bars, 1, env, envKey, nil)
 	return s

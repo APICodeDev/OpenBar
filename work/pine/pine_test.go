@@ -543,3 +543,15 @@ plot(close)
 		t.Fatalf("AlertCalls = %+v", m.AlertCalls)
 	}
 }
+
+func TestChartColorLabel(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("Chart colors", overlay=true)
+if barstate.isfirst
+    label.new(bar_index, high, "level", color=chart.bg_color, textcolor=chart.fg_color)
+plot(close, color=color.new(chart.fg_color, 0))`, closes(1, 2, 3))
+	labels := m.Labels()
+	if len(labels) != 1 || labels[0].Color != 0x131722ff || labels[0].TextColor != 0xffffffff || m.PlotColors[0][0] != labels[0].TextColor {
+		t.Fatalf("default chart colors: %+v, plot %v", labels, m.PlotColors[0])
+	}
+}

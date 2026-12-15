@@ -770,14 +770,11 @@ func init() {
 			if v.k == kStr {
 				return v, nil
 			}
-			if f, _ := konstStr(a[1], ""); f == "mintick" { // as the chart's prices: rounded to the tick, with its decimals
-				return cx{k: kStr, s: func(m *Machine) string {
-					t := m.tick()
-					d := max(0, int(math.Ceil(-math.Log10(t)-1e-9)))
-					return strconv.FormatFloat(math.Round(v.f(m)/t)*t, 'f', d, 64)
-				}}, nil
+			if !given(a[1]) || a[1].k != kStr {
+				return cx{k: kStr, s: func(m *Machine) string { return numText(v.f(m)) }}, nil
 			}
-			return cx{k: kStr, s: func(m *Machine) string { return numText(v.f(m)) }}, nil
+			format := a[1].s
+			return cx{k: kStr, s: func(m *Machine) string { return formatNumber(v.f(m), format(m), m.tick()) }}, nil
 		}},
 		"str.format": {params: []string{"formatString", "arg…"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if !given(a[0]) || a[0].k != kStr {
@@ -938,6 +935,8 @@ func init() {
 	}
 	builtinFuncs["indicator"] = &bfn{params: []string{"title", "shorttitle", "overlay", "format", "precision", "max_labels_count", "max_lines_count", "max_boxes_count", "max_polylines_count"}, global: true, compile: compileIndicator}
 	builtinFuncs["plot"] = &bfn{params: []string{"series", "title", "color", "linewidth", "style", "trackprice", "histbase", "offset", "join", "editable", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: compilePlot}
+	builtinFuncs["plotcandle"] = &bfn{params: []string{"open", "high", "low", "close", "title", "color", "wickcolor", "editable", "show_last", "bordercolor", "display", "format", "precision", "force_overlay"}, global: true, compile: compileCandle}
+	builtinFuncs["plotbar"] = &bfn{params: []string{"open", "high", "low", "close", "title", "color", "editable", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: compileBar}
 	builtinFuncs["hline"] = &bfn{params: []string{"price", "title", "color", "linestyle", "linewidth", "editable", "display"}, global: true, compile: compileHline}
 	builtinFuncs["barcolor"] = &bfn{params: []string{"color", "offset", "editable", "show_last", "title", "display"}, global: true, compile: compileBarcolor}
 	builtinFuncs["bgcolor"] = &bfn{params: []string{"color", "offset", "editable", "show_last", "title", "display", "overlay", "force_overlay"}, global: true, compile: compileBg}

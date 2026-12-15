@@ -24,7 +24,7 @@ func TestListedMarkets(t *testing.T) {
 	a := testApp()
 	for sym, want := range map[string]string{
 		"SSE:600795": "market.Eastmoney", "HKEX:HSI": "market.Eastmoney", "SZSE:399006": "market.Eastmoney",
-		"KRX:000660": "market.Yahoo", "TSE:7203": "market.Yahoo", "TVC:NI225": "market.Yahoo", "CBOE:VIX": "market.Yahoo", "CME:NQ": "market.Yahoo", "BTCUSDT": "market.Binance", "BTCUSDT.P": "market.Perp",
+		"KRX:000660": "market.Yahoo", "TSE:7203": "market.Yahoo", "TVC:NI225": "market.Yahoo", "CBOE:VIX": "market.Yahoo", "NSE:RELIANCE": "market.Yahoo", "CME:NQ": "market.Yahoo", "BTCUSDT": "market.Binance", "BTCUSDT.P": "market.Perp",
 	} {
 		if got := fmt.Sprintf("%T", a.feedOf(sym)); got != want {
 			t.Errorf("%s from %s, want %s", sym, got, want)
@@ -43,6 +43,9 @@ func TestListedMarkets(t *testing.T) {
 		{"KRX:000660", "kr", "韩国交易所 · 晚 20 分钟", "股", ""},
 		{"TSE:7203", "jp", "东京证券交易所 · 晚 20 分钟", "股", ""},
 		{"TVC:NI225", "jp", "日经 · 晚 30 分钟", "", " 日经225"},
+		{"NSE:RELIANCE", "in", "印度国家证券交易所", "股", ""},
+		{"NSE:NIFTY", "in", "印度国家证券交易所", "", " 印度 Nifty 50"},
+		{"BSE:SENSEX", "in", "孟买证券交易所 · 晚 15 分钟", "", " 印度 Sensex"},
 		{"CBOE:VIX", "us", "Cboe · 晚 15 分钟", "", " 恐慌指数"},
 		{"CME:NQ", "futures", "CME · 晚 10 分钟", "手", " 纳指 E-mini"},
 		{"US:AAPL", "us", "美股", "股", " 苹果"},
@@ -242,7 +245,7 @@ func TestSearchAsksEastmoneyForCodes(t *testing.T) {
 	a := testApp()
 	a.east = market.Eastmoney{HTTP: srv.Client(), Base: srv.URL, His: srv.URL, Push: srv.URL}
 	a.yahoo = market.Yahoo{HTTP: srv.Client(), Base: srv.URL}
-	a.usFailed = time.Now()
+	a.us.failed = time.Now()
 	a.spawn = func(f func()) { go f() }
 	a.post = func(f func()) { queue <- f }
 	tt := newTester(a, true)

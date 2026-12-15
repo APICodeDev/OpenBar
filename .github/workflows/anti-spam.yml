@@ -1,0 +1,109 @@
+name: Anti Spam
+
+# Spam accounts answer issues with "run this to fix it" PowerShell (ClickFix)
+# that downloads and runs malware (#97). Delete those comments and warn the
+# issue's author, whose email notification still carries the command. Run it
+# by hand to sweep the comments already there.
+
+on:
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  scan:
+    name: Remove remote-script phishing comments
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Scan comments
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { phishingRule } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/phishing.js`);
+            const { owner, repo } = context.repo;
+            const marker = "<!-- openbar-anti-spam -->";
+            const trusted = new Set(["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]);
+
+            // The issue's author may quote what was done to them; the
+            // maintainers and bots post no such commands.
+            const suspect = (issue, comment) =>
+              !trusted.has(comment.author_association) &&
+              comment.user?.type !== "Bot" &&
+              comment.user?.id !== issue.user?.id &&
+              phishingRule(comment.body);
+
+            async function remove(issue, comment, rule) {
+              // The payload is never logged: the run log is public.
+              core.warning(`Deleting comment ${comment.id} by ${comment.user?.login} on #${issue.number} (rule ${rule})`);
+              try {
+                await github.rest.issues.deleteComment({ owner, repo, comment_id: comment.id });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+              }
+            }
+
+            // One warning per burst: none while ours is still the newest comment.
+            async function warn(issue) {
+              const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: issue.number, per_page: 100 });
+              const last = comments[comments.length - 1];
+              if (last && (last.body || "").includes(marker)) {
+                return;
+              }
+              const mention = issue.user ? `@${issue.user.login} ` : "";
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: [
+                  marker,
+                  `⚠️ ${mention}刚才这里有一条疑似钓鱼的评论（让你粘贴运行远程脚本），已被自动删除。`,
+                  "",
+                  "GitHub 的邮件通知里可能还留着那条内容：**请不要在 PowerShell、命令提示符或终端里运行其中的任何命令**。OpenBar 排查问题从不需要你运行联网脚本，安装包只在本仓库的 [Releases](https://github.com/margbug01/OpenBar/releases) 发布。",
+                  "",
+                  "如果已经运行过，请先断网，用杀毒软件全盘扫描，并在另一台干净的设备上修改交易所、邮箱等重要账号的密码和 API Key，开启两步验证。",
+                ].join("\n"),
+              });
+            }
+
+            if (context.eventName === "issue_comment") {
+              const { issue, comment } = context.payload;
+              const rule = suspect(issue, comment);
+              if (rule) {
+                await remove(issue, comment, rule);
+                await warn(issue);
+              }
+              return;
+            }
+
+            // By hand: every comment in the repository.
+            const issues = new Map();
+            let removed = 0;
+            for await (const { data } of github.paginate.iterator(github.rest.issues.listCommentsForRepo, { owner, repo, per_page: 100 })) {
+              for (const comment of data) {
+                const number = Number(comment.issue_url.split("/").pop());
+                if (!issues.has(number)) {
+                  issues.set(number, { issue: (await github.rest.issues.get({ owner, repo, issue_number: number })).data, hit: false });
+                }
+                const entry = issues.get(number);
+                const rule = suspect(entry.issue, comment);
+                if (rule) {
+                  await remove(entry.issue, comment, rule);
+                  entry.hit = true;
+                  removed++;
+                }
+              }
+            }
+            for (const { issue, hit } of issues.values()) {
+              if (hit) await warn(issue);
+            }
+            core.notice(`Scanned ${issues.size} issues, removed ${removed} comments`);

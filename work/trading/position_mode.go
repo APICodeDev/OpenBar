@@ -24,7 +24,7 @@ func (c *Client) PositionMode(ctx context.Context) (string, error) {
 		}
 		return "net", nil
 	case Bybit:
-		return c.bybitPositionMode(ctx)
+		return c.bybitPositionMode(ctx, "")
 	case Gate:
 		return c.gatePositionMode(ctx)
 	case Hyperliquid:

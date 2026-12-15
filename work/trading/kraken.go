@@ -105,52 +105,49 @@ func (c *Client) krakenRequest(ctx context.Context, path string, q url.Values, w
 	r.Header.Set("API-Key", c.cfg.APIKey)
 	r.Header.Set("API-Sign", base64.StdEncoding.EncodeToString(h.Sum(nil)))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	// As in client.go: once the request has left, a write without a readable
+	// answer or with a server error may still have reached Kraken. Its outcome
+	// is unknown, so the user checks the orders before sending it again. A
+	// readable rejection (EGeneral:Invalid arguments, ...) is definite.
+	unknown := &UnknownOutcome{ClientID: krakenOriginalClientID(q.Get("cl_ord_id"))}
 	resp, e := c.http.Do(r)
 	if e != nil {
-		// The request may already have reached the venue. A write must not be
-		// reported as a failure or the user may retry and double-order.
 		if write {
-			return nil, &UnknownOutcome{ClientID: krakenOriginalClientID(q.Get("cl_ord_id"))}
+			return nil, unknown
 		}
 		return nil, fmt.Errorf("Kraken request failed: %v", e)
 	}
 	defer resp.Body.Close()
 	b, e := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024+1))
-	if e != nil || len(b) > 8*1024*1024 {
-		if write {
-			return nil, &UnknownOutcome{ClientID: krakenOriginalClientID(q.Get("cl_ord_id"))}
-		}
-		return nil, errors.New("Invalid Kraken response")
-	}
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.UseNumber()
 	var out map[string]any
-	if d.Decode(&out) != nil {
-		return nil, errors.New("Invalid Kraken response JSON")
+	if e == nil && len(b) <= 8*1024*1024 {
+		d := json.NewDecoder(bytes.NewReader(b))
+		d.UseNumber()
+		e = d.Decode(&out)
 	}
-	if errs, _ := out["error"].([]any); len(errs) > 0 {
-		msg := ""
+	if e != nil || out == nil {
+		if write {
+			return nil, unknown
+		}
+		return nil, fmt.Errorf("Kraken returned HTTP %d with an invalid response", resp.StatusCode)
+	}
+	errs, _ := out["error"].([]any)
+	if len(errs) == 0 && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return out["result"], nil
+	}
+	if write && resp.StatusCode >= 500 {
+		return nil, unknown
+	}
+	msg := string(b)
+	if len(errs) > 0 {
+		msg = ""
 		for _, v := range errs {
 			if s, ok := v.(string); ok {
 				msg += s + "; "
 			}
 		}
-		// Only a server-side/transport failure leaves the write outcome unknown.
-		// EGeneral:Invalid arguments is an explicit venue rejection: the order
-		// was not placed, so reporting "unknown" makes the user reconcile a
-		// trade that never happened. Match client.go's classification.
-		if resp.StatusCode >= 500 {
-			if write {
-				return nil, &UnknownOutcome{ClientID: krakenOriginalClientID(q.Get("cl_ord_id"))}
-			}
-			return nil, &APIError{Exchange: Kraken, Code: strconv.Itoa(resp.StatusCode), Message: c.redact(msg)}
-		}
-		return nil, &APIError{Exchange: Kraken, Code: strconv.Itoa(resp.StatusCode), Message: c.redact(msg)}
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &APIError{Exchange: Kraken, Code: strconv.Itoa(resp.StatusCode), Message: c.redact(string(b))}
-	}
-	return out["result"], nil
+	return nil, &APIError{Exchange: Kraken, Code: strconv.Itoa(resp.StatusCode), Message: c.redact(msg)}
 }
 
 func krakenFree(v any) string {
