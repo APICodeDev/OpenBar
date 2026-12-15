@@ -210,7 +210,7 @@ func (a *application) render() {
 				})
 				a.syncLiqs()
 				a.strategySignalHook()
-				region(a.bottomBar)
+				ui.DynamicOn(func() bool { return panelState.Get().tools }, func(bool) { region(a.bottomBar) })
 				ui.Show(func() bool { return panelState.Get().watch == "bottom" }, func() {
 					ui.DynamicOn(func() bool { return panelState.Get().fold }, func(bool) { region(a.watchBandView) })
 				})
