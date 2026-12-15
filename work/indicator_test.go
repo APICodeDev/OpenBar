@@ -259,27 +259,32 @@ func TestSeriesUpdatesOnlyTheTail(t *testing.T) {
 }
 
 // Working out every kind on 3000 bars takes a few milliseconds; a tick of
-// the newest bar a few microseconds.
+// the newest bar a few microseconds. Each is the fastest of three rounds:
+// CI's shared machines, busy with the other packages' tests, can stall one
+// round several times over.
 func TestIndicatorsAreQuick(t *testing.T) {
 	bars := fakeBars(3000, 60_000)
 	list := allIndicators()
-	ss := make([]series, len(list))
-	t0 := time.Now()
-	for i, ind := range list {
-		k, _ := kindOf(ind.Kind)
-		ss[i].update(k, ind.Params, "", bars, 1, pine.Env{}, "", nil)
-	}
-	full := time.Since(t0)
-	t0 = time.Now()
 	const ticks = 200
-	for range ticks {
-		bars[len(bars)-1].C += 0.5
+	full, tick := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	for range 3 {
+		ss := make([]series, len(list))
+		t0 := time.Now()
 		for i, ind := range list {
 			k, _ := kindOf(ind.Kind)
 			ss[i].update(k, ind.Params, "", bars, 1, pine.Env{}, "", nil)
 		}
+		full = min(full, time.Since(t0))
+		t0 = time.Now()
+		for range ticks {
+			bars[len(bars)-1].C += 0.5
+			for i, ind := range list {
+				k, _ := kindOf(ind.Kind)
+				ss[i].update(k, ind.Params, "", bars, 1, pine.Env{}, "", nil)
+			}
+		}
+		tick = min(tick, time.Since(t0)/ticks)
 	}
-	tick := time.Since(t0) / ticks
 	t.Logf("3000 bars, %d indicators: all %v, a tick %v", len(list), full, tick)
 	if full > slowdown*100*time.Millisecond || tick > slowdown*2*time.Millisecond {
 		t.Fatalf("all %v, a tick %v", full, tick)
