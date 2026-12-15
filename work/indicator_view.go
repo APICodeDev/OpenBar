@@ -1217,8 +1217,9 @@ func paramLines(params []paramDef) [][]int {
 func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []int) {
 	first := kind.params[line[0]]
 	if len(line) == 1 && first.kind == paramBool {
-		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Align(mygostyle.Center)).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 			a.paramControl(kind, ind, id, line[0], true)
+			paramTip(first)
 		})
 		return
 	}
@@ -1229,9 +1230,7 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 	if len(line) == 1 {
 		row(name, func() {
 			a.paramControl(kind, ind, id, line[0], true)
-			if first.tip != "" {
-				ui.Icon(tipIcon).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.NoShrink(true), mygostyle.TextColor(mygostyle.Palette.TextMuted)).Label(lang.T("说明")).Tooltip(lang.T(first.tip))
-			}
+			paramTip(first)
 		})
 		return
 	}
@@ -1247,10 +1246,23 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 						ui.Text(lang.T(pd.name)).Style(mygostyle.FontSize(13), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 					}
 					a.paramControl(kind, ind, id, j, false)
+					paramTip(kind.params[j])
 				})
 			}
 		})
 	})
+}
+
+// paramTip is the icon after pd's control that shows its tooltip on hover.
+func paramTip(pd paramDef) {
+	if pd.tip == "" {
+		return
+	}
+	label := lang.T("说明")
+	if pd.name != "" {
+		label = lang.F("%s 说明", lang.T(pd.name))
+	}
+	ui.Icon(tipIcon).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.NoShrink(true), mygostyle.TextColor(mygostyle.Palette.TextMuted)).Label(label).Tooltip(lang.T(pd.tip))
 }
 
 // paramControl is input j's control, full width when alone on its line.

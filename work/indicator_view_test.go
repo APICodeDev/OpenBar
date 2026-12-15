@@ -156,14 +156,19 @@ func TestSingleIndicatorSettingsFit(t *testing.T) {
 
 // A parameter's description hides until the pointer rests on its circled-!
 // icon, as TradingView's: the tip text is never laid out as a row of its own.
+// A check box alone on its line and inputs sharing a line show theirs too.
 func TestIndicatorParamTipShowsOnHoverOnly(t *testing.T) {
-	const tip = "周期是均线计算所用的 K 线根数"
-	p := pnum("周期", 5, 1, 100, 1)
-	p.tip = tip
+	period := pnum("周期", 5, 1, 100, 1)
+	period.tip = "周期是均线计算所用的 K 线根数"
+	show := paramDef{name: "显示均线", def: 1, kind: paramBool, tip: "关掉就不画均线"}
+	lo := pnum("下限", 1, 0, 100, 1)
+	lo.inline = "range"
+	hi := pnum("上限", 9, 0, 100, 1)
+	hi.inline, hi.tip = "range", "区间的上限"
 	kind := indKind{
 		key: "test-tip", short: "Tip", name: "Tip",
 		plots:  []plotDef{line("Last Plot", "#2962ff")},
-		params: []paramDef{p},
+		params: []paramDef{period, show, lo, hi},
 		calc:   calcMA,
 	}
 	original := indKinds
@@ -177,16 +182,25 @@ func TestIndicatorParamTipShowsOnHoverOnly(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	if _, ok := tt.Find(tip); ok {
-		t.Fatalf("param tip is shown before hover: %v", tt.Texts())
+	for _, pd := range []paramDef{period, show, hi} {
+		if _, ok := tt.Find(pd.tip); ok {
+			t.Fatalf("%s: tip is shown before hover: %v", pd.name, tt.Texts())
+		}
+		icon := findBounds(t, tt, lang.F("%s 说明", pd.name))
+		tt.MoveTo(testPoint(icon.X+icon.W/2, icon.Y+icon.H/2))
+		tt.Frame()
+		tt.Advance(700 * time.Millisecond)
+		tt.Frame()
+		if _, ok := tt.Find(pd.tip); !ok {
+			t.Fatalf("%s: hover did not show the tip %q: %v", pd.name, pd.tip, tt.Texts())
+		}
+		tt.MoveTo(testPoint(1, 1))
+		tt.Frame()
+		tt.Advance(700 * time.Millisecond)
+		tt.Frame()
 	}
-	icon := findBounds(t, tt, lang.T("说明"))
-	tt.MoveTo(testPoint(icon.X+icon.W/2, icon.Y+icon.H/2))
-	tt.Frame()
-	tt.Advance(700 * time.Millisecond)
-	tt.Frame()
-	if _, ok := tt.Find(tip); !ok {
-		t.Fatalf("hover did not show the param tip %q: %v", tip, tt.Texts())
+	if _, ok := tt.Find(lang.F("%s 说明", lo.name)); ok {
+		t.Fatalf("an input without a tooltip has a tip icon")
 	}
 	shot(t, tt, "indicator-param-tip-hover")
 }

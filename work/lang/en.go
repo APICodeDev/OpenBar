@@ -1166,6 +1166,7 @@ var en = map[string]string{
 	"内置":      "Built-in",
 	"名称":      "Name",
 	"说明":      "Description",
+	"%s 说明":   "%s: description",
 	"分类":      "Category",
 	"收藏 %s":   "Add %s to favorites",
 	"取消收藏 %s": "Remove %s from favorites",
