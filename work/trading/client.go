@@ -140,6 +140,8 @@ func NewClient(cfg Config, h *http.Client) (*Client, error) {
 		if cfg.Demo {
 			host = "https://api-testnet.gateapi.io"
 		}
+	case Coinbase:
+		host = "https://api.coinbase.com"
 	}
 	return &Client{cfg: cfg, http: &copyHTTP, host: host, now: time.Now}, nil
 }
@@ -590,6 +592,8 @@ func (c *Client) Balances(ctx context.Context) ([]Balance, error) {
 		return c.bybitBalances(ctx)
 	case Gate:
 		return c.gateBalances(ctx)
+	case Coinbase:
+		return c.coinbaseBalances(ctx)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaBalances(ctx)
@@ -613,6 +617,8 @@ func (c *Client) Orders(ctx context.Context, symbol string, history bool) ([]Ord
 		return c.bybitOrders(ctx, symbol, history)
 	case Gate:
 		return c.gateOrders(ctx, symbol, history)
+	case Coinbase:
+		return c.coinbaseOrders(ctx, symbol, history)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaOrders(ctx, symbol, history)
@@ -638,6 +644,8 @@ func (c *Client) Positions(ctx context.Context, symbol string) ([]Position, erro
 		return c.bybitPositions(ctx, symbol)
 	case Gate:
 		return c.gatePositions(ctx, symbol)
+	case Coinbase:
+		return c.coinbasePositions(ctx, symbol)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaPositions(ctx, symbol)
@@ -664,6 +672,8 @@ func (c *Client) Cancel(ctx context.Context, o Order) error {
 		return c.bybitCancel(ctx, o)
 	case Gate:
 		return c.gateCancel(ctx, o)
+	case Coinbase:
+		return c.coinbaseCancel(ctx, o)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaCancel(ctx, o)

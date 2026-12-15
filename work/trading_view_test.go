@@ -343,6 +343,34 @@ func TestExchangeTradingBitgetAccountModesKeepSeparateKeys(t *testing.T) {
 	shot(t, tt, "exchange-trading-bitget-uta-zh")
 }
 
+func TestExchangeTradingCoinbaseGroupSharesTabButKeepsBothMarkets(t *testing.T) {
+	a, _ := tradingTestApp()
+	if coinbaseGroupExchange(trading.Spot) != trading.Coinbase || coinbaseGroupExchange(trading.Perpetual) != trading.CoinbaseInt {
+		t.Fatal("Coinbase group market mapping is wrong")
+	}
+	a.chooseTradingProfile(trading.Coinbase, trading.Spot, false)
+	a.trading.Config.APIKey, a.trading.Config.Secret = "coinbase-spot-key", "coinbase-spot-secret"
+	a.saveTradingProfile()
+	a.chooseTradingProfile(trading.CoinbaseInt, trading.Perpetual, false)
+	if a.trading.Config.APIKey != "" {
+		t.Fatal("Coinbase International reused spot credentials")
+	}
+	a.trading.Config.APIKey, a.trading.Config.Secret = "coinbase-perp-key", "coinbase-perp-secret"
+	a.saveTradingProfile()
+	a.chooseTradingProfile(trading.Coinbase, trading.Spot, false)
+	if a.trading.Config.APIKey != "coinbase-spot-key" {
+		t.Fatal("Coinbase spot credentials were not restored")
+	}
+	a.chooseTradingProfile(trading.CoinbaseInt, trading.Perpetual, false)
+	if a.trading.Config.APIKey != "coinbase-perp-key" {
+		t.Fatal("Coinbase International credentials were not restored")
+	}
+	tt := newTester(a, true)
+	if !tt.HasText("现货") || !tt.HasText("USDT 永续") {
+		t.Fatal("Coinbase group must offer both spot and perpetual markets")
+	}
+}
+
 func TestExchangeTradingPlaceRequiresReviewAndFrozenConfirmation(t *testing.T) {
 	a, f := tradingTestApp()
 	a.trading.Tab = "place"
@@ -682,6 +710,18 @@ func TestExchangeTradingShowsChoicesInWords(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Errorf("the order's row has no %q: %v", want, tt.Texts())
 		}
+	}
+}
+
+func TestCoinbaseProfilesDefaultToUSDCSymbols(t *testing.T) {
+	a, _ := tradingTestApp()
+	a.selectTradingProfile(trading.Config{Exchange: trading.Coinbase, Market: trading.Spot})
+	if a.trading.Symbol != "BTC-USDC" {
+		t.Errorf("Coinbase spot symbol = %q, want BTC-USDC", a.trading.Symbol)
+	}
+	a.selectTradingProfile(trading.Config{Exchange: trading.CoinbaseInt, Market: trading.Perpetual})
+	if a.trading.Symbol != "BTC_USDC-PERPETUAL" {
+		t.Errorf("Coinbase Int symbol = %q, want BTC_USDC-PERPETUAL", a.trading.Symbol)
 	}
 }
 
