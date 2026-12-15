@@ -11,9 +11,6 @@ import (
 func TestBybitRejectedOrderAndFailedClose(t *testing.T) {
 	var closeWire bool
 	routes := map[string]func(*http.Request) (int, string){
-		"GET /v5/account/info": func(r *http.Request) (int, string) {
-			return 200, `{"retCode":0,"result":{"positionMode":0}}`
-		},
 		"GET /v5/position/list": func(r *http.Request) (int, string) {
 			return 200, `{"retCode":0,"result":{"list":[{"symbol":"BTCUSDT","side":"Buy","size":"0.01","avgPrice":"59000","markPrice":"60000","unrealisedPnl":"10","leverage":"5","marginMode":"cross","positionIdx":0}]}}`
 		},

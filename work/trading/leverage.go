@@ -38,6 +38,8 @@ func (c *Client) AccountLeverages(ctx context.Context, symbol string) ([]Leverag
 		return c.bybitLeverages(ctx, symbol)
 	case Gate:
 		return c.gateLeverages(ctx, symbol)
+	case Hyperliquid:
+		return c.hlLeverages(ctx, symbol)
 	case Coinbase:
 		return c.coinbaseLeverages(ctx, symbol)
 	case Kraken:

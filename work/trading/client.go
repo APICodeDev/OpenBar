@@ -35,6 +35,11 @@ type Client struct {
 	// wallet that signs. Resolved once from userRole and cached here.
 	hlAccount string
 
+	// Hyperliquid spot pairs are named BASE/USDC and use asset ids starting
+	// at 10000. Cached like the perpetual metadata to avoid an /info call
+	// for every order and cancel.
+	hlSpotPairs map[string]hlSpotPair
+
 	// Bybit rejects a signed request when the local clock drifts outside
 	// recvWindow. The offset (server - local, ms) is refreshed from the public
 	// /v5/market/time endpoint and reused until it goes stale.
@@ -139,6 +144,11 @@ func NewClient(cfg Config, h *http.Client) (*Client, error) {
 		host = "https://api.gateio.ws"
 		if cfg.Demo {
 			host = "https://api-testnet.gateapi.io"
+		}
+	case Hyperliquid:
+		host = "https://api.hyperliquid.xyz"
+		if cfg.Demo {
+			host = "https://api.hyperliquid-testnet.xyz"
 		}
 	case Coinbase:
 		host = "https://api.coinbase.com"
@@ -602,6 +612,8 @@ func (c *Client) Balances(ctx context.Context) ([]Balance, error) {
 		return c.bybitBalances(ctx)
 	case Gate:
 		return c.gateBalances(ctx)
+	case Hyperliquid:
+		return c.hlBalances(ctx)
 	case Coinbase:
 		return c.coinbaseBalances(ctx)
 	case Kraken:
@@ -633,6 +645,8 @@ func (c *Client) Orders(ctx context.Context, symbol string, history bool) ([]Ord
 		return c.bybitOrders(ctx, symbol, history)
 	case Gate:
 		return c.gateOrders(ctx, symbol, history)
+	case Hyperliquid:
+		return c.hlOrders(ctx, symbol, history)
 	case Coinbase:
 		return c.coinbaseOrders(ctx, symbol, history)
 	case Kraken:
@@ -666,6 +680,8 @@ func (c *Client) Positions(ctx context.Context, symbol string) ([]Position, erro
 		return c.bybitPositions(ctx, symbol)
 	case Gate:
 		return c.gatePositions(ctx, symbol)
+	case Hyperliquid:
+		return c.hlPositions(ctx, symbol)
 	case Coinbase:
 		return c.coinbasePositions(ctx, symbol)
 	case Kraken:
@@ -700,6 +716,8 @@ func (c *Client) Cancel(ctx context.Context, o Order) error {
 		return c.bybitCancel(ctx, o)
 	case Gate:
 		return c.gateCancel(ctx, o)
+	case Hyperliquid:
+		return c.hlCancel(ctx, o)
 	case Coinbase:
 		return c.coinbaseCancel(ctx, o)
 	case Kraken:

@@ -15,9 +15,6 @@ import (
 func TestBybitHedgeNoPositionStillUsesIdx(t *testing.T) {
 	var posIdx string
 	routes := map[string]func(*http.Request) (int, string){
-		"GET /v5/account/info": func(*http.Request) (int, string) {
-			return 200, `{"retCode":0,"result":{"accountType":"UNIFIED"}}` // no positionMode
-		},
 		"GET /v5/position/list": func(r *http.Request) (int, string) {
 			if r.URL.Query().Get("symbol") != "BTCUSDT" {
 				return 200, `{"retCode":0,"result":{"list":[]}}`
