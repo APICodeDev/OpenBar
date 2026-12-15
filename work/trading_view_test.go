@@ -343,6 +343,49 @@ func TestExchangeTradingBitgetAccountModesKeepSeparateKeys(t *testing.T) {
 	shot(t, tt, "exchange-trading-bitget-uta-zh")
 }
 
+func TestExchangeTradingKrakenGroupSharesTabButKeepsBothMarkets(t *testing.T) {
+	a, _ := tradingTestApp()
+	// Kraken spot and Futures are one tab (KrakenFutures is not a separate
+	// segment) but both markets stay reachable and keep separate credentials.
+	if krakenGroupExchange(trading.Spot) != trading.Kraken || krakenGroupExchange(trading.Perpetual) != trading.KrakenFutures {
+		t.Fatal("Kraken group market mapping is wrong")
+	}
+	a.chooseTradingProfile(trading.Kraken, trading.Spot, false)
+	a.trading.Config.APIKey, a.trading.Config.Secret = "kraken-spot-key", "kraken-spot-secret"
+	a.saveTradingProfile()
+	a.chooseTradingProfile(trading.KrakenFutures, trading.Perpetual, false)
+	if a.trading.Config.APIKey != "" {
+		t.Fatal("Kraken Futures reused spot credentials")
+	}
+	a.trading.Config.APIKey, a.trading.Config.Secret = "kraken-fut-key", "kraken-fut-secret"
+	a.saveTradingProfile()
+	a.chooseTradingProfile(trading.Kraken, trading.Spot, false)
+	if a.trading.Config.APIKey != "kraken-spot-key" {
+		t.Fatal("Kraken spot credentials were not restored")
+	}
+	a.chooseTradingProfile(trading.KrakenFutures, trading.Perpetual, false)
+	if a.trading.Config.APIKey != "kraken-fut-key" {
+		t.Fatal("Kraken Futures credentials were not restored")
+	}
+	// Both markets are offered while the Futures venue is selected.
+	tt := newTester(a, true)
+	if !tt.HasText("现货") || !tt.HasText("USDT 永续") {
+		t.Fatal("Kraken group must offer both spot and perpetual markets")
+	}
+	// API application links point at the official key pages.
+	for ex, want := range map[trading.Exchange]string{
+		trading.OKX:           "https://www.okx.com/en-sg/okx-api",
+		trading.Bitget:        "https://www.bitget.com/promotion/bitget-api",
+		trading.Kraken:        "https://pro.kraken.com/app/settings/api",
+		trading.KrakenFutures: "https://pro.kraken.com/app/settings/api",
+	} {
+		label, url := apiApplyLink(ex)
+		if label == "" || url != want {
+			t.Fatalf("API link for %s: got %q %q, want %q", ex, label, url, want)
+		}
+	}
+}
+
 func TestExchangeTradingCoinbaseGroupSharesTabButKeepsBothMarkets(t *testing.T) {
 	a, _ := tradingTestApp()
 	if coinbaseGroupExchange(trading.Spot) != trading.Coinbase || coinbaseGroupExchange(trading.Perpetual) != trading.CoinbaseInt {
