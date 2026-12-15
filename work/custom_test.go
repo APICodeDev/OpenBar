@@ -195,14 +195,17 @@ func TestFolderAtStart(t *testing.T) {
 		t.Fatalf("at the start: %+v %+v", a.indicators, a.notices)
 	}
 	data, err := os.ReadFile(filepath.Join(a.indDir, "README.md"))
-	if err != nil || !strings.Contains(string(data), "_status.json") || !strings.Contains(string(data), readmeVersion) {
+	if err != nil || !strings.Contains(string(data), "_status.json") || string(data) != readmeText() {
 		t.Fatalf("README: %v", err)
 	}
-	// An older README is replaced, one of this version kept.
-	write(t, filepath.Join(a.indDir, "README.md"), "old")
-	writeReadme(a.indDir)
-	if data, _ := os.ReadFile(filepath.Join(a.indDir, "README.md")); string(data) == "old" {
-		t.Fatal("kept an old README")
+	// An older README is replaced, its first line from another text: a
+	// release's before the hash, or one whose text has changed since.
+	for _, old := range []string{"<!-- openbar-indicators-readme 7 -->\n" + readme, "<!-- openbar-indicators-readme 000000000000 -->\n" + readme} {
+		write(t, filepath.Join(a.indDir, "README.md"), old)
+		writeReadme(a.indDir)
+		if data, _ := os.ReadFile(filepath.Join(a.indDir, "README.md")); string(data) != readmeText() {
+			t.Fatalf("kept an old README: %.60q", data)
+		}
 	}
 }
 

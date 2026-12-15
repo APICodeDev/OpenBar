@@ -2,8 +2,7 @@ package main
 
 // readme is the indicators folder's README: for the user, and for an agent
 // asked to write an indicator. It holds no backquotes, being one string.
-const readme = `<!-- ` + readmeVersion + ` -->
-# OpenBar 自定义指标
+const readme = `# OpenBar 自定义指标
 
 这个文件夹里的 .pine 文件就是 OpenBar 的自定义指标。写法是 TradingView 的 Pine Script（v5 / v6 的大部分，v4 也能跑一部分）。
 

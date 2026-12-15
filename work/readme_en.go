@@ -1,8 +1,7 @@
 package main
 
 // readmeEn is the indicators folder's README in English.
-const readmeEn = `<!-- ` + readmeVersion + ` en -->
-# OpenBar custom indicators
+const readmeEn = `# OpenBar custom indicators
 
 The .pine files in this folder are OpenBar's custom indicators, written in TradingView's Pine Script (most of v5 and v6; some of v4 runs too).
 
