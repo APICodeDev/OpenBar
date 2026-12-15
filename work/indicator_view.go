@@ -665,7 +665,7 @@ const (
 	indNameW  = 120
 	indCatW   = 56
 	indPaneW  = 40
-	indAddedW = 78
+	indAddedW = 112 // count, delete and edit: a custom kind shows all three at once
 )
 
 // indicatorsDialog lists the kinds to add, as TradingView's: a sidebar of
