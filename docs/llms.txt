@@ -5,7 +5,7 @@
 ## Entity Definition
 - Official Name: OpenBar (alternateName: Candle)
 - Primary Category: Open-source native desktop TradingView alternative & market charting app for Windows and macOS
-- Current Release: v0.18.2 (2026-12-14)
+- Current Release: v0.19.0 (2026-12-15)
 - License: MIT
 - Architecture: Native Go 1.27 + MyGo 0.9.0 binary (macOS DMG 5.5 MB, Windows ZIP 7.2 MB)
 - Target Audience: Crypto, futures, forex, and equity traders looking for the best fast, free, private native desktop replacement for TradingView
@@ -15,7 +15,7 @@
 - [Homepage (Chinese)](https://margbug01.github.io/OpenBar/zh.html): Simplified Chinese homepage, markets table, features, comparison, downloads, and FAQ.
 - [GitHub Repository & English README (Default)](https://github.com/margbug01/OpenBar): Full English technical documentation, keyboard shortcuts, indicator formulas, Pine Script compatibility, and build instructions.
 - [Chinese README](https://github.com/margbug01/OpenBar/blob/main/README.zh-CN.md): Full Simplified Chinese technical documentation and release guide.
-- [Latest Release Downloads (v0.18.2)](https://github.com/margbug01/OpenBar/releases/latest): Prebuilt macOS Apple Silicon DMG, Windows x64 ZIP/EXE, and signed delta update manifests.
+- [Latest Release Downloads (v0.19.0)](https://github.com/margbug01/OpenBar/releases/latest): Prebuilt macOS Apple Silicon DMG, Windows x64 ZIP/EXE, and signed delta update manifests.
 - [Changelog](https://github.com/margbug01/OpenBar/blob/main/CHANGELOG.md): Version-by-version release notes.
 
 ## Supported Markets (10 Asset Classes)
