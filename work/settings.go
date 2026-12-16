@@ -101,6 +101,9 @@ type settings struct {
 	// DrawDefaults are how the tools draw, by kind, as kept with 存为默认 in
 	// a drawing's settings: its look, not its points.
 	DrawDefaults map[string]drawing `json:",omitempty"`
+
+	DrawBarX, DrawBarY float64
+
 	// Templates are indicators kept by name, Workspaces layouts with their
 	// charts: see workspace.go.
 	Templates  []indTemplate `json:",omitempty"`
@@ -282,6 +285,7 @@ func defaultSettings() settings {
 		FavBar:       true,
 		FavX:         1,
 		FavY:         0.01,
+		DrawBarX:     0.5,
 		FavIntervals: slices.Clone(defaultFavIntervals),
 		Paper:        paperSettings{Acct: newPaperAccount(paperDefaultCapital, 1)},
 		RealBarX:     0.5,
@@ -362,7 +366,7 @@ func parseSettings(data []byte) settings {
 		seen[k] = true
 		return drop
 	})
-	for _, f := range []*float64{&s.FavX, &s.FavY, &s.RealBarX, &s.RealBarY, &s.PaperBarX, &s.PaperBarY, &s.ReplayBarX, &s.ReplayBarY} {
+	for _, f := range []*float64{&s.FavX, &s.FavY, &s.DrawBarX, &s.DrawBarY, &s.RealBarX, &s.RealBarY, &s.PaperBarX, &s.PaperBarY, &s.ReplayBarX, &s.ReplayBarY} {
 		*f = min(max(*f, 0), 1)
 	}
 	s.CustomIntervals = slices.DeleteFunc(s.CustomIntervals, func(k string) bool {
