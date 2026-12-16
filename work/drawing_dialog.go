@@ -330,6 +330,12 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 	default:
 		lineRow("线条")
 	}
+	if d.Kind == "path" {
+		row("端点", func() {
+			a.drawingEndpoint(t, k, key("起点"), "起点", &d.StartHead, false, true, func(on bool) { d.StartHead = triOf(on); a.previewDrawing() })
+			a.drawingEndpoint(t, k, key("终点"), "终点", &d.EndHead, true, false, func(on bool) { d.EndHead = triOf(on); a.previewDrawing() })
+		})
+	}
 	if d.Kind == "avwap" {
 		row("标准差带", func() {
 			cur := strconv.FormatFloat(d.BandMult, 'f', -1, 64)

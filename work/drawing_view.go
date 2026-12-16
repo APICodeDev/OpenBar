@@ -859,6 +859,19 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 				d.Style, _ = strconv.Atoi(v)
 				a.save()
 			}).Style(s.Width(84), s.MinWidth(84)).Tooltip(lang.T("线型"))
+			if d.Kind == "path" {
+				for _, end := range []struct {
+					name       string
+					value      *tri
+					start, def bool
+				}{{"起点", &d.StartHead, true, false}, {"终点", &d.EndHead, false, true}} {
+					a.drawingEndpoint(t, k, "drawing-"+end.name, end.name, end.value, end.def, end.start, func(on bool) {
+						a.remember("")
+						*end.value = triOf(on)
+						a.save()
+					})
+				}
+			}
 		}
 		if d.Kind == "hline" || d.Kind == "hray" {
 			step := math.Pow(10, -float64(a.chartDecimals(d.Pts[0].P)))
