@@ -1128,13 +1128,13 @@ func (a *application) indicatorStyleSection(t *ui.Theme, k palette, kind *indKin
 				up, down = "零轴上方", "零轴下方"
 			}
 			toggleRow(key+"-vis", title, on, set, func() {
-				a.well(key+"-up", ind.color(kind, j), func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(up))).Tooltip(lang.T(up))
-				a.well(key+"-down", ind.downColor(kind, j), func(h hexColor) { ind.Downs[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(down))).Tooltip(lang.T(down))
+				a.well(key+"-up", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(up))).Tooltip(lang.T(up))
+				a.well(key+"-down", func() (mygostyle.Color, hexColor) { return ind.downColor(kind, j), ind.Downs[j] }, func(h hexColor) { ind.Downs[j] = h }).Label(lang.F("%s%s颜色", title, lang.T(down))).Tooltip(lang.T(down))
 			})
 			continue
 		}
 		toggleRow(key+"-vis", title, on, set, func() {
-			a.well(key+"-color", ind.color(kind, j), func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s线色", title)).Tooltip(lang.T("线色"))
+			a.well(key+"-color", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s线色", title)).Tooltip(lang.T("线色"))
 			widthButtons(t, k, key+"-width", ind.Widths[j], func(w float64) { ind.Widths[j] = w })
 			lineStyle()
 		})
@@ -1315,8 +1315,7 @@ func (a *application) paramControl(kind *indKind, ind *indicator, id string, j i
 			ind.Params[j], _ = strconv.ParseFloat(v, 64)
 		}).Style(mygostyle.Width(narrow), mygostyle.MinWidth(narrow)).Label(label)
 	case paramColor:
-		col, _ := toColor(ind.Params[j])
-		a.well(key, col, func(h hexColor) {
+		a.well(key, func() (mygostyle.Color, hexColor) { col, _ := toColor(ind.Params[j]); return col, hexColor(col) }, func(h hexColor) {
 			ind.Params[j] = pine.Pack(h.R, h.G, h.B, h.A)
 		}).Label(label)
 	default:

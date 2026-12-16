@@ -231,13 +231,15 @@ type application struct {
 
 	// The settings dialog: open, and the style and the language as they
 	// were, for 取消, the 快期 account's and local API's too.
-	dialog, editing bool
-	before          style
-	oandaBefore     oandaSettings // the OANDA account as the settings opened, for 取消
-	beforeTq        [2]string
-	beforeAPI       bool
-	beforeAPIPort   int
-	apiPortInput    string
+	dialog, editing  bool
+	before           style
+	oandaBefore      oandaSettings // the OANDA account as the settings opened, for 取消
+	beforeTq         [2]string
+	beforeAPI        bool
+	beforeAPIPort    int
+	apiPortInput     string
+	settingsRevision int
+
 	// The settings dialog's 下单确认 switches are inverted from the stored
 	// skip flags; they are written back only when 确认 keeps the settings.
 	confirmAll, confirmBuy, confirmSell, confirmClose, confirmStop, confirmCancel bool
@@ -615,6 +617,23 @@ func (a *application) current() settings {
 	s := a.set
 	if a.editing {
 		s.Chart = a.before
+	}
+	if a.indEditing {
+		s.Charts = slices.Clone(s.Charts)
+		inds := slices.Clone(s.Charts[s.Active].Indicators)
+		for i, ind := range inds {
+			if ind.ID == a.indEdit {
+				inds[i] = cloneIndicator(a.indBefore)
+				break
+			}
+		}
+		s.Charts[s.Active].Indicators = inds
+		s.Tabs = slices.Clone(s.Tabs)
+		s.Tabs[s.Tab].Charts = s.Charts
+	}
+	if a.drawEditing {
+		s.Drawings = maps.Clone(s.Drawings)
+		s.Drawings[a.symbol] = cloneDrawings(a.drawBefore)
 	}
 	return s
 }
