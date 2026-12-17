@@ -111,11 +111,13 @@ var barLengths = map[string]barLength{
 }
 
 // The bar lengths each exchange has, the rest made of them; Binance's
-// spot pairs and perpetuals have 3 days too, which nothing is made of.
+// spot pairs and perpetuals have 3 days too, which nothing is made of, and
+// its spot pairs seconds, which its perpetuals have not.
 var (
-	binanceLengths = []string{"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "1w", "1M"}
-	bybitLengths   = lengthsOf(func(b barLength) string { return b.bybit })
-	mexcLengths    = lengthsOf(func(b barLength) string { return b.mexc })
+	binanceLengths     = []string{"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "1w", "1M"}
+	binanceSpotLengths = append([]string{"1s"}, binanceLengths...)
+	bybitLengths       = lengthsOf(func(b barLength) string { return b.bybit })
+	mexcLengths        = lengthsOf(func(b barLength) string { return b.mexc })
 )
 
 func lengthsOf(name func(barLength) string) []string {

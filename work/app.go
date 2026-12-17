@@ -641,6 +641,9 @@ func (a *application) current() settings {
 // open shows sym in bars of iv, keeping the zoom; the bars come from the
 // feed another cell has for them, if one does.
 func (a *application) open(sym, iv string) {
+	if secondsKey(iv) && !a.hasSeconds(sym) { // a market without seconds' bars shows minutes'
+		iv = "1m"
+	}
 	a.park()
 	a.ctx, a.stop = context.WithCancel(context.Background())
 	if sym != a.symbol { // undo stays with the market it was done on
@@ -1530,6 +1533,19 @@ func (a *application) feedOf(sym string) market.Feed {
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
+}
+
+// hasSeconds is whether sym's feed has bars of seconds: Binance's spot
+// pairs alone, of all the feeds, have them (#113).
+func (a *application) hasSeconds(sym string) bool {
+	_, ok := a.feedOf(sym).(market.Binance)
+	return ok
+}
+
+// secondsKey is whether key is a bar size of seconds.
+func secondsKey(key string) bool {
+	m, ok := market.ParseInterval(key)
+	return ok && m.Unit == 's'
 }
 
 // barFeed is where sym's bars come from, asking for minutes in place of

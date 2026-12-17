@@ -333,7 +333,10 @@ func (st style) crossTime(ms, ivMs int64) string {
 	if st.Weekday {
 		s = weekday(t) + " " + s
 	}
-	if ivMs < 86_400_000 {
+	switch {
+	case ivMs < 60_000:
+		s += " " + clockSecondsText(t, st.Clock12)
+	case ivMs < 86_400_000:
 		s += " " + clockText(t, st.Clock12)
 	}
 	return s
@@ -349,6 +352,14 @@ func clockText(t time.Time, twelve bool) string {
 		return "上午" + t.Format("3:04")
 	}
 	return "下午" + t.Format("3:04")
+}
+
+// clockSecondsText is clockText to the second: 15:04:05, or 下午3:04:05.
+func clockSecondsText(t time.Time, twelve bool) string {
+	if !twelve {
+		return t.Format("15:04:05")
+	}
+	return strings.Replace(clockText(t, true), t.Format("3:04"), t.Format("3:04:05"), 1)
 }
 
 // applyTheme follows the theme setting. The tests swap it out: SetSource

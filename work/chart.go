@@ -27,6 +27,7 @@ type interval struct {
 }
 
 var intervals = []interval{
+	{"5s", "5秒", "秒", 5000}, {"15s", "15秒", "秒", 15_000}, {"30s", "30秒", "秒", 30_000},
 	{"分时", "分时", "分钟", 60_000},
 	{"1m", "1分", "分钟", 60_000}, {"3m", "3分", "分钟", 180_000}, {"5m", "5分", "分钟", 300_000},
 	{"15m", "15分", "分钟", 900_000}, {"30m", "30分", "分钟", 1_800_000},
@@ -41,7 +42,7 @@ var intervals = []interval{
 var defaultFavIntervals = []string{"1m", "5m", "15m", "1h", "4h", "1d", "1w"}
 
 // intervalGroups are the menu's groups of bar sizes, in order.
-var intervalGroups = []string{"分钟", "小时", "天 · 周 · 月"}
+var intervalGroups = []string{"秒", "分钟", "小时", "天 · 周 · 月"}
 
 // intervalOf is the bar size key names: one of intervals, or any other
 // TradingView takes, "6m", "3h", "2d", "2w", "3M".
@@ -53,12 +54,14 @@ func intervalOf(key string) (interval, bool) {
 	if !ok {
 		return interval{}, false
 	}
-	iv := interval{key: key, group: intervalGroups[2], ms: m.Ms()}
+	iv := interval{key: key, group: intervalGroups[3], ms: m.Ms()}
 	switch m.Unit {
+	case 's':
+		iv.label, iv.group = fmt.Sprintf("%d秒", m.N), intervalGroups[0]
 	case 'm':
-		iv.label, iv.group = fmt.Sprintf("%d分", m.N), intervalGroups[0]
+		iv.label, iv.group = fmt.Sprintf("%d分", m.N), intervalGroups[1]
 	case 'h':
-		iv.label, iv.group = fmt.Sprintf("%d小时", m.N), intervalGroups[1]
+		iv.label, iv.group = fmt.Sprintf("%d小时", m.N), intervalGroups[2]
 	case 'd':
 		iv.label = fmt.Sprintf("%d日线", m.N)
 	case 'w':
@@ -81,6 +84,8 @@ func (iv interval) name() string {
 		return lang.T(iv.label)
 	}
 	switch m.Unit {
+	case 's':
+		return lang.F("%d秒", m.N)
 	case 'm':
 		return lang.F("%d分", m.N)
 	case 'h':
@@ -111,6 +116,7 @@ func intervalsWith(custom []string) []interval {
 // typedUnits are the units parseInterval reads after the number, as keys'.
 // A lowercase m is minutes, an uppercase M months.
 var typedUnits = map[string]byte{
+	"s": 's', "S": 's', "秒": 's',
 	"": 'm', "m": 'm', "分": 'm', "分钟": 'm',
 	"h": 'h', "H": 'h', "时": 'h', "小时": 'h',
 	"d": 'd', "D": 'd', "日": 'd', "天": 'd',
@@ -120,7 +126,7 @@ var typedUnits = map[string]byte{
 
 // parseInterval reads a bar size typed as TradingView takes it: minutes as
 // a number (5, 60, 240), or a number and a unit, the number 1 left out:
-// 4h, 1d or d, 2D, 5日, 1w or w, 1M or M.
+// 15s, 4h, 1d or d, 2D, 5日, 1w or w, 1M or M.
 func parseInterval(s string) (interval, bool) {
 	s = strings.TrimSpace(s)
 	if s == intradayKey { // 分时 is typed as its name
@@ -138,6 +144,9 @@ func parseInterval(s string) (interval, bool) {
 			return interval{}, false
 		}
 		n = v
+	}
+	if unit == 's' && n%60 == 0 {
+		n, unit = n/60, 'm'
 	}
 	if unit == 'm' && n%60 == 0 {
 		n, unit = n/60, 'h'
@@ -503,7 +512,7 @@ func months(k int64) labelStep {
 }
 
 var labelSteps = []labelStep{
-	seconds(60), seconds(300), seconds(900), seconds(1800), seconds(3600), seconds(7200),
+	seconds(10), seconds(15), seconds(30), seconds(60), seconds(300), seconds(900), seconds(1800), seconds(3600), seconds(7200),
 	seconds(3 * 3600), seconds(6 * 3600), seconds(12 * 3600), seconds(86400), seconds(2 * 86400), seconds(3 * 86400),
 	// the 1st and the 16th
 	{15 * 86400, func(t time.Time) int64 { return (int64(t.Year())*12+int64(t.Month()))*2 + int64(min(t.Day(), 16)/16) }},
@@ -546,7 +555,9 @@ func appendTimeTicks(out []tick, bars []market.Bar, from, to int, ivMs int64, sp
 			t.level, t.text = 2, lang.F("%d日", b.Day())
 		default:
 			t.level = 1
-			if clock12 {
+			if step.approx < 60 {
+				t.text = clockSecondsText(b, clock12)
+			} else if clock12 {
 				t.text = clockText(b, true)
 			} else {
 				i := 5 * (b.Hour()*60 + b.Minute())

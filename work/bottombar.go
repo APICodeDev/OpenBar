@@ -286,11 +286,7 @@ func (a *application) gotoDialog(t *ui.Theme, k palette) {
 func (a *application) clockLabel(now time.Time) string {
 	st := &a.set.Chart
 	now = now.In(st.loc())
-	text := now.Format("15:04:05")
-	if st.Clock12 {
-		text = strings.Replace(clockText(now, true), now.Format("3:04"), now.Format("3:04:05"), 1)
-	}
-	return text + " " + zoneLabel(st.loc(), now)
+	return clockSecondsText(now, st.Clock12) + " " + zoneLabel(st.loc(), now)
 }
 
 // clockButton is text, the time now in the chart's zone, every second. A

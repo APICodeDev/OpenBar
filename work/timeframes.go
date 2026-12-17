@@ -20,14 +20,14 @@ import (
 func (a *application) intervalBar(t *ui.Theme, k palette) {
 	c := ui.Current()
 	iv, _ := intervalOf(a.interval)
-	choices := modelValue(a, func() [2]string {
-		return [2]string{strings.Join(a.set.FavIntervals, "|"), strings.Join(a.set.CustomIntervals, "|")}
+	choices := modelValue(a, func() [3]string {
+		return [3]string{strings.Join(a.set.FavIntervals, "|"), strings.Join(a.set.CustomIntervals, "|"), strconv.FormatBool(a.hasSeconds(a.symbol))}
 	})
 	row := a.bar.fold < foldStarred
 	if row {
 		ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Gap(2), mygostyle.Padding(0, 0, 0, 8), mygostyle.Align(mygostyle.Center)).Children(func() {
-			ui.DynamicOn(choices.Get, func([2]string) {
-				for _, o := range a.allIntervals() {
+			ui.DynamicOn(choices.Get, func([3]string) {
+				for _, o := range a.chartIntervals() {
 					if o.key == a.interval || slices.Contains(a.set.FavIntervals, o.key) {
 						a.intervalChip(t, k, o)
 					}
@@ -71,12 +71,12 @@ func (a *application) intervalBar(t *ui.Theme, k palette) {
 		ui.Column().Style(mygostyle.Width(212), mygostyle.MaxHeight(room)).Children(func() {
 			ui.ScrollView().Key("iv-list").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4)).Children(func() {
-					ui.DynamicOn(choices.Get, func([2]string) {
+					ui.DynamicOn(choices.Get, func([3]string) {
 						heading := func(s string) {
 							ui.Text(lang.T(s)).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(8, 10, 4, 10), mygostyle.SingleLine(true))
 						}
 						group := ""
-						for _, iv := range a.allIntervals() {
+						for _, iv := range a.chartIntervals() {
 							if iv.group != group {
 								group = iv.group
 								heading(group)
@@ -257,6 +257,16 @@ func (a *application) starInterval(key string, on bool) {
 // allIntervals are the menu's bar sizes, the user's own among them.
 func (a *application) allIntervals() []interval { return intervalsWith(a.set.CustomIntervals) }
 
+// chartIntervals are the bar sizes the chart's market has bars of: all of
+// them, but seconds where its feed has none (hasSeconds).
+func (a *application) chartIntervals() []interval {
+	ivs := a.allIntervals()
+	return slices.DeleteFunc(ivs, func(iv interval) bool { return !a.hasBars(iv.key) })
+}
+
+// hasBars is whether the chart's market has bars of key.
+func (a *application) hasBars(key string) bool { return !secondsKey(key) || a.hasSeconds(a.symbol) }
+
 // addInterval keeps key, a bar size typed over the chart or made at the
 // menu's foot that the menu lacks, among the user's own, and saves.
 func (a *application) addInterval(key string) {
@@ -345,6 +355,8 @@ func (a *application) intervalQuick(t *ui.Theme, k palette) {
 					text := strings.TrimSpace(value)
 					iv, ok := parseInterval(text)
 					switch {
+					case ok && !a.hasBars(iv.key):
+						ui.Text(lang.T("这个品种没有秒级 K 线")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
 					case ok:
 						ui.Row().Style(mygostyle.Height(24), mygostyle.Padding(0, 8, 0, 8), mygostyle.Radius(4), mygostyle.Align(mygostyle.Center), mygostyle.Background(k.chosen)).Children(func() {
 							ui.Text(iv.name()).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.TextColor(k.accent), mygostyle.SingleLine(true))
@@ -360,7 +372,7 @@ func (a *application) intervalQuick(t *ui.Theme, k palette) {
 				})
 			})
 			in.OnSubmit(func() {
-				if iv, ok := parseInterval(strings.TrimSpace(q.text)); ok {
+				if iv, ok := parseInterval(strings.TrimSpace(q.text)); ok && a.hasBars(iv.key) {
 					defer a.publishUI()
 					q.open = false
 					a.addInterval(iv.key)

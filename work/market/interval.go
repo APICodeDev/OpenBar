@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// An Interval is a bar size as TradingView takes it: N of a unit, minutes
-// (m), hours (h), days (d), weeks (w) or months (M). Its key is how OpenBar
-// names it: "6m", "3h", "2d", "1w", "3M".
+// An Interval is a bar size as TradingView takes it: N of a unit, seconds
+// (s), minutes (m), hours (h), days (d), weeks (w) or months (M). Its key is
+// how OpenBar names it: "5s", "6m", "3h", "2d", "1w", "3M".
 type Interval struct {
 	N    int
 	Unit byte
@@ -22,7 +22,7 @@ var intervalUnits = []struct {
 	most int
 	ms   int64
 }{
-	{'m', 1440, 60_000}, {'h', 24, 3_600_000}, {'d', 365, 86_400_000}, {'w', 52, 7 * 86_400_000}, {'M', 12, 30 * 86_400_000},
+	{'s', 59, 1000}, {'m', 1440, 60_000}, {'h', 24, 3_600_000}, {'d', 365, 86_400_000}, {'w', 52, 7 * 86_400_000}, {'M', 12, 30 * 86_400_000},
 }
 
 // ParseInterval reads a key, written one way only: "1h", not "60m"; "6m",
@@ -56,8 +56,8 @@ func (iv Interval) Ms() int64 {
 	return 0
 }
 
-// Intraday is whether iv is minutes or hours.
-func (iv Interval) Intraday() bool { return iv.Unit == 'm' || iv.Unit == 'h' }
+// Intraday is whether iv is seconds, minutes or hours.
+func (iv Interval) Intraday() bool { return iv.Unit == 's' || iv.Unit == 'm' || iv.Unit == 'h' }
 
 // of is how many bars of base make one of iv: minutes and hours of minutes
 // or hours, days of days, weeks of weeks, months of months; false where

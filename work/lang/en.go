@@ -2198,4 +2198,10 @@ var en = map[string]string{
 	"自动缩放":     "Auto scale",
 	"新开图表默认开启": "On for new charts",
 	"不勾时，新开的图表和换品种、换周期后，价格坐标固定在第一次显示的范围，不跟着 K 线缩放；右键菜单的「自动缩放价格」随时可以打开": "Unchecked, a new chart, or one switched to another market or interval, keeps its price scale at the range it first shows instead of fitting the bars; turn on Auto-scale prices from the right-click menu at any time",
+	"秒":            "Seconds",
+	"5秒":           "5s",
+	"15秒":          "15s",
+	"30秒":          "30s",
+	"%d秒":          "%ds",
+	"这个品种没有秒级 K 线": "No second bars for this market",
 }

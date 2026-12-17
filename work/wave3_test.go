@@ -122,6 +122,11 @@ func TestMenuMakesIntervals(t *testing.T) {
 		t.Fatalf("3 months: showing %s, kept %v", a.interval, a.set.CustomIntervals)
 	}
 	click(t, tt, "切换周期")
+	// Seconds head the list: the days made are further down it.
+	if r, ok := tt.Find("日线"); ok {
+		tt.Scroll(testPoint(r.X+r.W/2, r.Y+r.H/2), 0, 400)
+		tt.Frame()
+	}
 	click(t, tt, "把5日线放到顶栏")
 	click(t, tt, "删除自定义周期15日线")
 	if !slices.Contains(a.set.FavIntervals, "5d") || slices.Contains(a.set.CustomIntervals, "15d") || !a.ivMenu {
@@ -839,4 +844,45 @@ func TestWave3English(t *testing.T) {
 	look("change interval")
 	tt.Type("h")
 	look("change interval 4h")
+}
+
+// Seconds' bars show only where the market's feed has them (#113): the menu
+// offers 15秒 on Binance's spot pair, and the chart takes it; on a
+// perpetual, which has no seconds' bars, the menu leaves them out, a chart
+// opened on it at 15 seconds shows minutes, and 15s typed over the chart is
+// refused.
+func TestSecondsOnlyWhereTheFeedHasThem(t *testing.T) {
+	a := savedApp(t)
+	tt := newTester(a, false)
+	click(t, tt, "切换周期")
+	click(t, tt, "15秒")
+	if a.interval != "15s" {
+		t.Fatalf("15秒 picked on BTCUSDT: showing %s", a.interval)
+	}
+
+	a.on(a.activeCell(), func() { a.open("BTCUSDT.P", a.interval) }) // as the search opens a market, at the chart's bar size
+	tt.Frame()
+	tt.Frame()
+	if a.interval != "1m" {
+		t.Fatalf("the perpetual opened at 15 seconds shows %s, want 1m", a.interval)
+	}
+	click(t, tt, "切换周期")
+	if tt.HasText("15秒") || tt.HasText("5秒") {
+		t.Fatal("the menu offers seconds on a perpetual")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	typeKey(tt, 0, ui.Key1, "1")
+	tt.Frame()
+	tt.Type("5s")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("这个品种没有秒级 K 线") {
+		t.Fatalf("15s typed on a perpetual: %q", a.ivq.text)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a.interval != "1m" {
+		t.Fatalf("15s and Enter on a perpetual: showing %s", a.interval)
+	}
 }
