@@ -70,7 +70,7 @@ plot(close, color = color.rgb(255, 255, 0), linewidth = 4)
 	a.openIndicator(tb.ID)
 	tt.Frame()
 	tt.Frame()
-	click(t, tt, "可见性")
+	click(t, tt, "可见范围")
 	click(t, tt, "显示 表格")
 	click(t, tt, "确认")
 	if !findInd(a, "pine:Table Test").itemHidden("tables") {

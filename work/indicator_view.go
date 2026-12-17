@@ -984,7 +984,7 @@ func (a *application) closeIndicator(keep bool) {
 
 // indTabs are the pages of an indicator's settings, after TradingView's:
 // its inputs, the style of its plots and what of it shows.
-var indTabs = []string{"输入", "样式", "可见性"}
+var indTabs = []string{"输入", "样式", "可见范围"}
 
 // indicatorNote says why a page has nothing to show.
 func indicatorNote(t *ui.Theme, text string) {
@@ -993,7 +993,7 @@ func indicatorNote(t *ui.Theme, text string) {
 
 // indicatorDialog sets an indicator up on three tabs, as TradingView's:
 // 输入 its parameters, 样式 its plots' colors, widths and line styles, and
-// 可见性 what of it shows. As the chart settings, what changes shows at once.
+// 可见范围 what of it shows. As the chart settings, what changes shows at once.
 func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 	c := ui.Current()
 	if a.indEditing && !a.indDialog { // closed by Escape or a click beside it
@@ -1038,7 +1038,7 @@ func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 							a.indicatorInputsPage(t, kind, ind, id)
 						case "样式":
 							a.indicatorStylePage(t, k, kind, ind, id)
-						case "可见性":
+						case "可见范围":
 							a.indicatorVisibilityPage(t, kind, ind, id)
 						}
 					})
@@ -1169,7 +1169,7 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 	}
 }
 
-// indicatorVisibilityPage is 可见性: whether the kind fits the price axis's
+// indicatorVisibilityPage is 可见范围: whether the kind fits the price axis's
 // scale, which of its plots show, and which of a script's layers (lines,
 // fills, boxes, labels…) do.
 func (a *application) indicatorVisibilityPage(t *ui.Theme, kind *indKind, ind *indicator, id string) {

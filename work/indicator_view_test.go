@@ -377,7 +377,7 @@ func TestIndicatorSettings(t *testing.T) {
 }
 
 // The settings are three tabs as TradingView's: 输入 the parameters and
-// where they come from, 样式 the plots' lines, 可见性 what of them shows.
+// where they come from, 样式 the plots' lines, 可见范围 what of them shows.
 // Switching tabs keeps what was set; 取消 puts all of it back.
 func TestIndicatorSettingsTabs(t *testing.T) {
 	a := withIndicators("ma")
@@ -389,7 +389,7 @@ func TestIndicatorSettingsTabs(t *testing.T) {
 	if !a.indDialog || a.indTab != 0 {
 		t.Fatalf("settings opened on tab %d", a.indTab)
 	}
-	for _, tab := range []string{"输入", "样式", "可见性"} {
+	for _, tab := range []string{"输入", "样式", "可见范围"} {
 		if !tt.HasText(tab) {
 			t.Fatalf("no %s tab; texts=%v", tab, tt.Texts())
 		}
@@ -404,7 +404,7 @@ func TestIndicatorSettingsTabs(t *testing.T) {
 		t.Fatal("the 线宽 buttons show on 输入")
 	}
 	if tt.HasText("参与价格轴自动缩放") {
-		t.Fatal("可见性's switches show on 输入")
+		t.Fatal("可见范围's switches show on 输入")
 	}
 	click(t, tt, "样式")
 	if _, ok := tt.Find("线宽 1"); !ok {
@@ -417,16 +417,16 @@ func TestIndicatorSettingsTabs(t *testing.T) {
 	if ma.Widths[0] != 3 {
 		t.Fatalf("线宽 3 left width %v", ma.Widths[0])
 	}
-	click(t, tt, "可见性")
+	click(t, tt, "可见范围")
 	if !tt.HasText("参与价格轴自动缩放") {
-		t.Fatal("可见性 does not show the scale switch")
+		t.Fatal("可见范围 does not show the scale switch")
 	}
 	if _, ok := tt.Find("显示 MA"); !ok {
-		t.Fatalf("可见性 does not list the MA plot; texts=%v", tt.Texts())
+		t.Fatalf("可见范围 does not list the MA plot; texts=%v", tt.Texts())
 	}
 	click(t, tt, "显示 MA")
 	if !ma.plotHidden(kind, 0) {
-		t.Fatal("unchecking MA on 可见性 did not hide the plot")
+		t.Fatal("unchecking MA on 可见范围 did not hide the plot")
 	}
 	click(t, tt, "输入")
 	if _, ok := tt.Find("MA 周期"); !ok {
@@ -907,7 +907,7 @@ plot(close * 1.1, "Near")
 	a.openIndicator(far.ID)
 	tt.Frame()
 	tt.Frame()
-	click(t, tt, lang.T("可见性"))
+	click(t, tt, lang.T("可见范围"))
 	click(t, tt, lang.T("参与价格轴自动缩放"))
 	click(t, tt, lang.T("确认"))
 	if !findInd(a, "pine:far").NoScale || findInd(a, "pine:near").NoScale {

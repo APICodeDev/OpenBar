@@ -439,6 +439,7 @@ var en = map[string]string{
 	"右侧":            "Right",
 	"坐标|画线":         "Coordinates",
 	"可见性":           "Visibility",
+	"可见范围":          "Visibility",
 	"%s 设置":         "%s settings",
 	"关闭画线设置":        "Close drawing settings",
 	"存为默认":          "Save as default",
