@@ -490,7 +490,14 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
 	section(t, "价格坐标")
 	row("坐标模式", func() { a.dropdown("坐标模式", scaleModes, st.Scale, func(v string) { st.Scale = v }) })
-	a.checkRow(&st.PriceOnly, "仅缩放 K 线", nil)
+	row("自动缩放", func() {
+		autoValue := ui.NewSignal(!st.HoldScale)
+		ui.Checkbox(autoValue, lang.T("新开图表默认开启")).OnChange(func() { st.HoldScale = !autoValue.Peek() }).Key("check-新开图表默认开启").
+			Tooltip(lang.T("不勾时，新开的图表和换品种、换周期后，价格坐标固定在第一次显示的范围，不跟着 K 线缩放；右键菜单的「自动缩放价格」随时可以打开"))
+
+		priceOnlyValue := ui.NewSignal(st.PriceOnly)
+		ui.Checkbox(priceOnlyValue, lang.T("仅缩放 K 线")).OnChange(func() { st.PriceOnly = priceOnlyValue.Peek(); a.publishUI(); a.cell.repaintData() }).Key("check-仅缩放 K 线")
+	})
 	row("自动和对数按钮", func() {
 		a.dropdown("自动和对数按钮", buttonModes, st.Buttons, func(v string) { st.Buttons = v })
 	})

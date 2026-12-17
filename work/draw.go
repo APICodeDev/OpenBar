@@ -758,13 +758,16 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	ax := axis{h: plot.H, top: bandTop, bottom: bandBottom, log: st.Scale == "log"}
 	a.axis = ax
 	sc := a.scale
-	if !sc.manual {
+	if !sc.manual || sc.hi <= sc.lo { // scaling itself, or held but not yet at any prices
 		sc.lo, sc.hi = priceRange(bars[from : to+1])
 		if !st.PriceOnly {
 			sc.lo, sc.hi = a.overlayRange(from, to, sc.lo, sc.hi, ax.log)
 		}
 		sc.lo, sc.hi = compareRange(cmps, from, to, sc.lo, sc.hi, ax.log)
 		sc.lo, sc.hi = a.intradayScale(bars, from, to, sc.lo, sc.hi)
+		if sc.manual {
+			a.scale = sc
+		}
 	}
 	a.shown = sc
 	dm := mapper{v: v, w: plot.W, h: plot.H, bars: bars, iv: a.intervalMs(), sc: sc, ax: ax}

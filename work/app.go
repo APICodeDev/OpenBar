@@ -649,7 +649,8 @@ func (a *application) open(sym, iv string) {
 	a.symbol, a.interval = sym, iv
 	a.bars, a.loading, a.older, a.atStart, a.err, a.stream, a.drag = nil, true, false, false, "", connecting, dragNone
 	a.replay, a.ruler, a.glide = replayState{}, ruler{}, glide{} // a replay is of the bars it cut
-	a.scale = prices{}
+	// Held, the axis is fixed with no range yet: the first frame with bars gives it.
+	a.scale = prices{manual: a.set.Chart.HoldScale}
 	clear(a.paneViews)
 	a.sel, a.creating = 0, nil
 	a.olderFailed = time.Time{}

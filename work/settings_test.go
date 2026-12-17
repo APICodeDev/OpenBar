@@ -777,3 +777,41 @@ func TestWatermarkColorAndSize(t *testing.T) {
 		t.Fatalf("at 128 the watermark paints %d pixels, at 56 %d: want it much larger", large, standard)
 	}
 }
+
+// TestNewChartsHoldTheirScale: with 坐标 › 自动缩放 › 新开图表默认开启 off, a chart
+// opened on another market fixes its price axis at the prices it first shows,
+// and panning leaves the axis where it is; on, as before, it fits the bars
+// in sight (#120).
+func TestNewChartsHoldTheirScale(t *testing.T) {
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	openAndPan := func() (before, after prices) {
+		t.Helper()
+		a.on(a.activeCell(), func() { a.open("ETHUSDT", "1h") })
+		a.loading, a.bars, a.atStart = false, fakeBars(600, 3_600_000), true
+		a.cell.repaintData()
+		tt.Frame()
+		tt.Frame()
+		before = a.shown
+		a.view.offset += 200
+		a.cell.repaintData()
+		tt.Frame()
+		tt.Frame()
+		return before, a.shown
+	}
+	if before, after := openAndPan(); a.scale.manual || before == after {
+		t.Fatalf("by default the axis should follow the bars: manual %v, %v then %v", a.scale.manual, before, after)
+	}
+
+	openSettings(t, tt, "坐标")
+	click(t, tt, "新开图表默认开启")
+	click(t, tt, "确认")
+	if !loadSettings(a.file).Chart.HoldScale {
+		t.Fatal("unchecking 新开图表默认开启 is not saved")
+	}
+	before, after := openAndPan()
+	if !a.scale.manual || before.hi <= before.lo || before != after {
+		t.Fatalf("held: manual %v, shown %v then %v after panning; want the first range kept", a.scale.manual, before, after)
+	}
+}
