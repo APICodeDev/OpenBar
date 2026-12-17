@@ -653,9 +653,6 @@ func (a *application) drawGrips(p *ui.Painter, plot ui.Rect, m mapper, k palette
 }
 
 func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, d *drawing) {
-	if d.Kind == "path" && len(d.Pts) < 2 {
-		return
-	}
 	col, w, style := drawColor(d, k), lineWidth(d), d.Style
 	at := func(pt point) (float32, float32) {
 		x, y := m.xy(pt)
@@ -980,10 +977,9 @@ func (a *application) drawGannBox(p *ui.Painter, plot ui.Rect, m mapper, d *draw
 	}
 }
 
+// pathHead draws the arrowheads at a path's ends, each pointing on from the
+// nearest point before it elsewhere.
 func pathHead(p *ui.Painter, d *drawing, at func(point) (float32, float32), w float32, col mygostyle.Color) {
-	if len(d.Pts) < 2 {
-		return
-	}
 	head := func(tip, step int) {
 		tx, ty := at(d.Pts[tip])
 		for i := tip + step; i >= 0 && i < len(d.Pts); i += step {

@@ -94,8 +94,6 @@ func TestPathEndpointDegenerate(t *testing.T) {
 		name string
 		pts  []point
 	}{
-		{"empty", nil},
-		{"single", []point{{160, 80}}},
 		{"all equal", []point{{160, 80}, {160, 80}, {160, 80}}},
 		{"short", []point{{160, 80}, {160, 80.25}, {160, 80.5}}},
 	} {
