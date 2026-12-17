@@ -12,12 +12,15 @@ import (
 // and Japan's, Cboe's VIX and the Nikkei 225, from Yahoo, 20, 20, 15 and 30
 // minutes late (Eastmoney has no VIX, and its Korean minutes carry no
 // volume); India's NSE shares and indices from Yahoo as they trade, and the
-// BSE's Sensex 15 minutes late.
+// BSE's Sensex 15 minutes late; the S&P 500, the Nasdaq Composite and the
+// Dow from Yahoo as they trade, the FTSE 100, Brazil's B3 shares and its
+// Ibovespa 15 minutes late, the US dollar index 30.
 //
 // OpenBar names them by exchange, as TradingView does: SSE:600795 (国电电力),
 // SSE:000001 (上证指数), SZSE:000001 (平安银行), HKEX:00700, HKEX:HSI,
 // KRX:000660, TSE:7203 (丰田汽车), NSE:RELIANCE, NSE:NIFTY, BSE:SENSEX,
-// CBOE:VIX, TVC:NI225; and the currency pairs FX:EURUSD, from Yahoo too, as
+// CBOE:VIX, TVC:NI225, TVC:SPX, TVC:DXY, BMFBOVESPA:PETR4 (Petrobras),
+// BMFBOVESPA:IBOV; and the currency pairs FX:EURUSD, from Yahoo too, as
 // they trade.
 
 // The exchanges' clocks.
@@ -28,6 +31,7 @@ var (
 	tokyo    = zone("Asia/Tokyo", 9)
 	kolkata  = zone("Asia/Kolkata", 5.5)
 	london   = zone("Europe/London", 0)
+	saoPaulo = zone("America/Sao_Paulo", -3)
 )
 
 func zone(name string, hours float64) *time.Location {
@@ -58,6 +62,18 @@ var Indices = []Instrument{
 	inIndex("NSE", "NIFTY", "^NSEI", "印度 Nifty 50"),
 	inIndex("NSE", "BANKNIFTY", "^NSEBANK", "印度 Bank Nifty"),
 	inIndex("BSE", "SENSEX", "^BSESN", "印度 Sensex"),
+	{ID: "TVC:SPX", Code: "SPX", Name: "标普500", Alias: "S&P SP500 GSPC", Pinyin: "biao pu", Ticker: "^GSPC", Tick: 0.01, Index: true,
+		Loc: newYork, Opens: hm(9, 30), Venue: "标普道琼斯指数"},
+	{ID: "TVC:IXIC", Code: "IXIC", Name: "纳斯达克综合指数", Alias: "Nasdaq Composite", Pinyin: "na si da ke", Ticker: "^IXIC", Tick: 0.01, Index: true,
+		Loc: newYork, Opens: hm(9, 30), Venue: "纳斯达克"},
+	{ID: "TVC:DJI", Code: "DJI", Name: "道琼斯工业平均指数", Alias: "Dow Jones Industrial Average", Pinyin: "dao qiong si", Ticker: "^DJI", Tick: 0.01, Index: true,
+		Loc: newYork, Opens: hm(9, 30), Venue: "标普道琼斯指数"},
+	{ID: "TVC:DXY", Code: "DXY", Name: "美元指数", Alias: "US Dollar Index", Pinyin: "mei yuan zhi shu", Ticker: "DX-Y.NYB", Tick: 0.001, Index: true,
+		Loc: newYork, Delay: 30 * time.Minute, Venue: "ICE"},
+	{ID: "TVC:UKX", Code: "UKX", Name: "英国富时100", Alias: "FTSE 100", Pinyin: "fu shi", Ticker: "^FTSE", Tick: 0.01, Index: true,
+		Loc: london, Opens: hm(8, 0), Delay: 15 * time.Minute, Venue: "富时罗素"},
+	{ID: "BMFBOVESPA:IBOV", Code: "IBOV", Name: "巴西 Ibovespa 指数", Alias: "Ibovespa BVSP", Pinyin: "ba xi", Ticker: "^BVSP", Tick: 1, Index: true,
+		Loc: saoPaulo, Opens: hm(10, 0), Delay: 15 * time.Minute, Venue: "B3"},
 }
 
 // Forex are the currency pairs OpenBar offers, from Yahoo (EURUSD=X): the
@@ -142,6 +158,38 @@ func jpStock(code string) Instrument {
 		Delay: 20 * time.Minute, Venue: "东京证券交易所"}
 }
 
+// b3Stock is a share, a unit or a BDR of Brazil's B3, Yahoo's PETR4.SA,
+// 15 minutes late.
+func b3Stock(code string) Instrument {
+	return Instrument{ID: "BMFBOVESPA:" + code, Code: code, Ticker: code + ".SA", Tick: 0.01, Loc: saoPaulo, Opens: hm(10, 0),
+		Delay: 15 * time.Minute, Venue: "B3"}
+}
+
+// b3Code is whether code is a B3 ticker: four letters or digits, the first a
+// letter (PETR, B3SA), then the class: 3 an ordinary share, 4 to 8 the
+// preferred, 11 a unit or a fund, 31 to 39 a BDR.
+func b3Code(code string) bool {
+	if len(code) < 5 || len(code) > 6 || code[0] < 'A' || code[0] > 'Z' ||
+		strings.ContainsFunc(code[:4], func(r rune) bool { return r > 0x7f || !isAlnumUpper(byte(r)) }) {
+		return false
+	}
+	switch code[4:] {
+	case "3", "4", "5", "6", "7", "8", "11", "31", "32", "33", "34", "35", "39":
+		return true
+	}
+	return false
+}
+
+// B3Share is the B3 share a search for q (petr4, VALE3) names, if q is a
+// B3 ticker.
+func B3Share(q string) (Instrument, bool) {
+	code := strings.ToUpper(strings.TrimSpace(q))
+	if !b3Code(code) {
+		return Instrument{}, false
+	}
+	return b3Stock(code), true
+}
+
 // inStock is a share (or a fund) of India's National Stock Exchange,
 // Yahoo's RELIANCE.NS, as it trades. Its prices step by a paisa at the
 // finest.
@@ -186,6 +234,8 @@ func listedOf(id string) (Instrument, bool) {
 		return jpStock(code), true
 	case ex == "NSE" && inCode(code):
 		return inStock(code), true
+	case ex == "BMFBOVESPA" && b3Code(code):
+		return b3Stock(code), true
 	}
 	return Instrument{}, false
 }

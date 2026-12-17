@@ -108,6 +108,7 @@ var searchVenues = []struct {
 	{option{"KRX", "韩国交易所"}, "kr"},
 	{option{"TSE", "东京证券交易所"}, "jp"},
 	{option{"NSE", "印度国家证券交易所"}, "in"},
+	{option{"BMFBOVESPA", "B3"}, "br"},
 	{option{"Oanda", "Oanda"}, "oanda"},
 	{option{"Biquote", "Biquote"}, "bq"},
 }

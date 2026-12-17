@@ -24,7 +24,8 @@ func TestListedMarkets(t *testing.T) {
 	a := testApp()
 	for sym, want := range map[string]string{
 		"SSE:600795": "market.Eastmoney", "HKEX:HSI": "market.Eastmoney", "SZSE:399006": "market.Eastmoney",
-		"KRX:000660": "market.Yahoo", "TSE:7203": "market.Yahoo", "TVC:NI225": "market.Yahoo", "CBOE:VIX": "market.Yahoo", "NSE:RELIANCE": "market.Yahoo", "CME:NQ": "market.Yahoo", "BTCUSDT": "market.Binance", "BTCUSDT.P": "market.Perp",
+		"KRX:000660": "market.Yahoo", "TSE:7203": "market.Yahoo", "TVC:NI225": "market.Yahoo", "CBOE:VIX": "market.Yahoo", "NSE:RELIANCE": "market.Yahoo", "CME:NQ": "market.Yahoo",
+		"TVC:SPX": "market.Yahoo", "TVC:DXY": "market.Yahoo", "BMFBOVESPA:IBOV": "market.Yahoo", "BMFBOVESPA:PETR4": "market.Yahoo", "BTCUSDT": "market.Binance", "BTCUSDT.P": "market.Perp",
 	} {
 		if got := fmt.Sprintf("%T", a.feedOf(sym)); got != want {
 			t.Errorf("%s from %s, want %s", sym, got, want)
@@ -47,6 +48,13 @@ func TestListedMarkets(t *testing.T) {
 		{"NSE:NIFTY", "in", "印度国家证券交易所", "", " 印度 Nifty 50"},
 		{"BSE:SENSEX", "in", "孟买证券交易所 · 晚 15 分钟", "", " 印度 Sensex"},
 		{"CBOE:VIX", "us", "Cboe · 晚 15 分钟", "", " 恐慌指数"},
+		{"TVC:SPX", "us", "标普道琼斯指数", "", " 标普500"},
+		{"TVC:IXIC", "us", "纳斯达克", "", " 纳斯达克综合指数"},
+		{"TVC:DJI", "us", "标普道琼斯指数", "", " 道琼斯工业平均指数"},
+		{"TVC:DXY", "fx", "ICE · 晚 30 分钟", "", " 美元指数"},
+		{"TVC:UKX", "uk", "富时罗素 · 晚 15 分钟", "", " 英国富时100"},
+		{"BMFBOVESPA:IBOV", "br", "B3 · 晚 15 分钟", "", " 巴西 Ibovespa 指数"},
+		{"BMFBOVESPA:PETR4", "br", "B3 · 晚 15 分钟", "股", ""},
 		{"CME:NQ", "futures", "CME · 晚 10 分钟", "手", " 纳指 E-mini"},
 		{"US:AAPL", "us", "美股", "股", " 苹果"},
 	} {
@@ -142,6 +150,19 @@ func TestSearchFindsListed(t *testing.T) {
 		{"欧元", nil, []string{"FX:EURUSD", "FX:EURJPY", "FX:EURGBP", "FX:EURCHF", "FX:EURAUD"}},
 		{"oymy", nil, []string{"FX:EURUSD"}},
 		{"rmb", nil, []string{"FX:USDCNH", "FX:USDCNY"}},
+		{"spx", nil, []string{"TVC:SPX"}},
+		{"s&p", nil, []string{"TVC:SPX"}},
+		{"sp500", nil, []string{"TVC:SPX"}},
+		{"nasdaq", nil, []string{"TVC:IXIC"}},
+		{"dow", nil, []string{"TVC:DJI"}},
+		{"ibovespa", nil, []string{"BMFBOVESPA:IBOV"}},
+		{"dji", nil, []string{"TVC:DJI"}},
+		{"ixic", nil, []string{"TVC:IXIC"}},
+		{"dxy", nil, []string{"TVC:DXY"}},
+		{"美元指数", nil, []string{"TVC:DXY"}},
+		{"ukx", nil, []string{"TVC:UKX"}},
+		{"ftse", nil, []string{"TVC:UKX"}},
+		{"ibov", nil, []string{"BMFBOVESPA:IBOV"}},
 	} {
 		if got := ids(c.q, c.found); !slices.Equal(got, c.want) {
 			t.Errorf("%q: %v, want %v", c.q, got, c.want)
@@ -306,5 +327,33 @@ func TestAdjustButtons(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.Find("前复权"); ok {
 		t.Fatal("前复权 on an index")
+	}
+}
+
+// A B3 ticker typed in the search (petr4, BOVA11, a BDR's AAPL34) is offered
+// as Brazil's share, its bars Yahoo's PETR4.SA; what is no B3 ticker is not
+// (#119).
+func TestSearchOffersB3Tickers(t *testing.T) {
+	a := testApp()
+	b3 := func(hits []market.Ticker) (out []string) {
+		for _, h := range hits {
+			if strings.HasPrefix(h.Symbol, "BMFBOVESPA:") {
+				out = append(out, h.Symbol)
+			}
+		}
+		return out
+	}
+	for q, want := range map[string]string{"petr4": "BMFBOVESPA:PETR4", "BOVA11": "BMFBOVESPA:BOVA11", "b3sa3": "BMFBOVESPA:B3SA3", "aapl34": "BMFBOVESPA:AAPL34"} {
+		if got := b3(a.findings(q, 5)); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s: %v, want %s", q, got, want)
+		}
+	}
+	for _, q := range []string{"petr", "petr9", "btcusdt", "600795", "4petr"} {
+		if got := b3(a.findings(q, 5)); len(got) > 0 {
+			t.Errorf("%s offers %v", q, got)
+		}
+	}
+	if in, ok := market.InstrumentOf("BMFBOVESPA:PETR4"); !ok || in.Ticker != "PETR4.SA" {
+		t.Fatalf("PETR4: %+v", in)
 	}
 }

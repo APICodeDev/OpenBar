@@ -754,3 +754,34 @@ func TestParseExtended(t *testing.T) {
 		t.Fatalf("pre-market: %+v", q)
 	}
 }
+
+// B3's latest rows on Yahoo carry the close alone, open, high and low 0
+// (PETR4.SA on 2026-12-16): the close is all that is known of them, so the
+// day stands at it and the week's quote leaves the week's low where it was,
+// not at 0 (#119).
+func TestParseChartCloseOnlyRows(t *testing.T) {
+	body := func(gran string, ts []int64, o, h, l, c, v []float64) []byte {
+		b, _ := json.Marshal(map[string]any{"chart": map[string]any{"result": []any{map[string]any{
+			"meta":       json.RawMessage(`{"exchangeTimezoneName":"America/Sao_Paulo","dataGranularity":"` + gran + `"}`),
+			"timestamp":  ts,
+			"indicators": map[string]any{"quote": []any{map[string]any{"open": o, "high": h, "low": l, "close": c, "volume": v}}},
+		}}, "error": nil}})
+		return b
+	}
+	days, err := parseChart(body("1d", []int64{1797339600, 1797426000},
+		[]float64{39.37, 0}, []float64{39.6, 0}, []float64{38.86, 0}, []float64{39.04, 38.91}, []float64{63693800, 0}), "1d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(days.Bars); n != 2 || days.Bars[1] != (Bar{T: 1797426000_000, O: 38.91, H: 38.91, L: 38.91, C: 38.91}) {
+		t.Fatalf("days: %+v", days.Bars)
+	}
+	weeks, err := parseChart(body("1wk", []int64{1797217200, 1797455130},
+		[]float64{39.99, 0}, []float64{40.24, 0}, []float64{38.86, 0}, []float64{39.04, 38.91}, []float64{114457700, 0}), "1wk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(weeks.Bars); n != 1 || weeks.Bars[0].L != 38.86 || weeks.Bars[0].C != 38.91 {
+		t.Fatalf("weeks: %+v", weeks.Bars)
+	}
+}

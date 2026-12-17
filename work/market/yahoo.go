@@ -163,7 +163,7 @@ func future(code, name, pinyin string, tick float64) Instrument {
 // future, a US stock, a Korean, a Japanese or an Indian one, the VIX, the
 // Nikkei 225 or a currency pair.
 func IsYahoo(id string) bool {
-	for _, p := range []string{"CME:", "US:", "KRX:", "TSE:", "NSE:", "BSE:", "CBOE:", "TVC:", "FX:"} {
+	for _, p := range []string{"CME:", "US:", "KRX:", "TSE:", "NSE:", "BSE:", "CBOE:", "TVC:", "FX:", "BMFBOVESPA:"} {
 		if strings.HasPrefix(id, p) {
 			return true
 		}
@@ -1100,7 +1100,15 @@ func parseChart(body []byte, interval string) (Chart, error) {
 				factor = f
 			}
 		}
-		b := Bar{T: ts * 1000, O: *o * factor, H: *h * factor, L: *l * factor, C: *cl * factor}
+		// B3's latest rows carry the close alone, the rest 0: it is all that
+		// is known of them.
+		known := func(p float64) float64 {
+			if p == 0 {
+				return *cl
+			}
+			return p
+		}
+		b := Bar{T: ts * 1000, O: known(*o) * factor, H: known(*h) * factor, L: known(*l) * factor, C: *cl * factor}
 		if v := at(q.Volume, i); v != nil {
 			b.V = *v
 		}

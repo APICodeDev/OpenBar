@@ -24,7 +24,11 @@ type watchSection struct{ key, label string }
 
 // sections are the markets the watchlist parts, in their first order.
 var sections = []watchSection{{"crypto", "加密货币"}, {"perp", "永续合约"}, {"futures", "期货"}, {"fx", "外汇"}, {"us", "美股"},
-	{"cn", "A股"}, {"hk", "港股"}, {"kr", "韩股"}, {"jp", "日股"}, {"in", "印股"}}
+	{"cn", "A股"}, {"hk", "港股"}, {"kr", "韩股"}, {"jp", "日股"}, {"in", "印股"}, {"br", "巴西股"}, {"uk", "英股"}}
+
+// indexSections are the sections of the indices named on TradingView's TVC:
+// their markets'.
+var indexSections = map[string]string{"TVC:NI225": "jp", "TVC:SPX": "us", "TVC:IXIC": "us", "TVC:DJI": "us", "TVC:DXY": "fx", "TVC:UKX": "uk"}
 
 // venueSections are the data sources that are no asset class of their own: a
 // market of theirs goes into a section of the source, which shows while one of
@@ -33,6 +37,9 @@ var venueSections = []watchSection{{"oanda", "Oanda"}, {"bq", "Biquote"}}
 
 // sectionOf is the section a market goes in.
 func sectionOf(sym string) string {
+	if sec, ok := indexSections[sym]; ok {
+		return sec
+	}
 	switch {
 	case strings.HasPrefix(sym, "CME:"), market.IsCnFuture(sym):
 		return "futures"
@@ -46,10 +53,12 @@ func sectionOf(sym string) string {
 		return "hk"
 	case strings.HasPrefix(sym, "KRX:"):
 		return "kr"
-	case strings.HasPrefix(sym, "TSE:"), sym == "TVC:NI225":
+	case strings.HasPrefix(sym, "TSE:"):
 		return "jp"
 	case strings.HasPrefix(sym, "NSE:"), strings.HasPrefix(sym, "BSE:"):
 		return "in"
+	case strings.HasPrefix(sym, "BMFBOVESPA:"):
+		return "br"
 	case market.IsOanda(sym):
 		return "oanda"
 	case market.IsBiquote(sym):

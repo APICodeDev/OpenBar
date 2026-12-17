@@ -181,15 +181,16 @@ func TestSearchGroups(t *testing.T) {
 
 // A section added since the order was kept goes after the one it follows at
 // first: the perpetuals after the coins, forex after futures, A shares after
-// US stocks, Hong Kong's, Korea's and Japan's after them.
+// US stocks, Hong Kong's, Korea's, Japan's, India's, Brazil's and the UK's
+// after them.
 func TestSectionOrderTakesNewSections(t *testing.T) {
 	a := testApp()
 	for _, c := range []struct{ kept, want []string }{
-		{nil, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in"}},
-		{[]string{"us", "crypto", "futures"}, []string{"us", "cn", "hk", "kr", "jp", "in", "crypto", "perp", "futures", "fx"}},
-		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in"}},
-		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "cn", "hk", "kr", "jp", "in", "crypto", "futures", "fx"}},
-		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "kr", "jp", "in", "us", "cn", "crypto"}},
+		{nil, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in", "br", "uk"}},
+		{[]string{"us", "crypto", "futures"}, []string{"us", "cn", "hk", "kr", "jp", "in", "br", "uk", "crypto", "perp", "futures", "fx"}},
+		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in", "br", "uk"}},
+		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "cn", "hk", "kr", "jp", "in", "br", "uk", "crypto", "futures", "fx"}},
+		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "kr", "jp", "in", "br", "uk", "us", "cn", "crypto"}},
 	} {
 		a.set.Sections = c.kept
 		var got []string

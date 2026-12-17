@@ -1109,6 +1109,9 @@ func (a *application) foundFor(query string) *foundCache {
 		if in, ok := market.CnContract(q); ok { // a month of China's futures: au2606
 			local = slices.Concat(local, []market.Instrument{in})
 		}
+		if in, ok := market.B3Share(q); ok { // a B3 ticker: petr4
+			local = slices.Concat(local, []market.Instrument{in})
+		}
 		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.nse.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}

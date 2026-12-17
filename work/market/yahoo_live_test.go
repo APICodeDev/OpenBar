@@ -172,3 +172,50 @@ func TestYahooForexLive(t *testing.T) {
 		t.Fatal("the stream gave no bars")
 	}
 }
+
+// TestYahooWorldIndicesLive asks Yahoo for the indices and B3's shares
+// (#119): each has minutes, hours and days, ordered, none at 0, and a
+// quote. CANDLE_LIVE=1 turns it on.
+func TestYahooWorldIndicesLive(t *testing.T) {
+	if os.Getenv("CANDLE_LIVE") == "" {
+		t.Skip("CANDLE_LIVE is not set")
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = SystemProxy
+	y := Yahoo{HTTP: &http.Client{Transport: tr, Timeout: 30 * time.Second}}
+	ctx := context.Background()
+	ids := []string{"TVC:SPX", "TVC:IXIC", "TVC:DJI", "TVC:DXY", "TVC:UKX", "BMFBOVESPA:IBOV", "BMFBOVESPA:PETR4", "BMFBOVESPA:BOVA11"}
+	for _, id := range ids {
+		in, ok := InstrumentOf(id)
+		if !ok || !IsYahoo(id) {
+			t.Fatalf("%s: not Yahoo's", id)
+		}
+		for _, iv := range []string{"5m", "1h", "1d"} {
+			bars, err := y.Klines(ctx, id, iv, 0, 300)
+			if err != nil || len(bars) < 50 {
+				t.Fatalf("%s %s: %d bars, %v", id, iv, len(bars), err)
+			}
+			for i, b := range bars {
+				if i > 0 && b.T <= bars[i-1].T {
+					t.Fatalf("%s %s: bar %d out of order", id, iv, i)
+				}
+				if b.L <= 0 {
+					t.Fatalf("%s %s: bar %d low at %v", id, iv, i, b.L)
+				}
+			}
+			last := bars[len(bars)-1]
+			t.Logf("%s %s: %d bars, %s .. %s, last %+v", id, iv, len(bars),
+				time.UnixMilli(bars[0].T).In(in.clock()).Format("01-02 15:04"), time.UnixMilli(last.T).In(in.clock()).Format("01-02 15:04"), last)
+		}
+	}
+	q, err := y.Quotes(ctx, ids)
+	if err != nil || len(q) != len(ids) {
+		t.Fatalf("quotes: %+v, %v", q, err)
+	}
+	for _, tk := range q {
+		if tk.Last <= 0 {
+			t.Fatalf("quote %+v", tk)
+		}
+	}
+	t.Logf("quotes: %+v", q)
+}
