@@ -799,11 +799,11 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 		grip()
 		ui.Text(lang.T(tool.label)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(0, 6, 0, 4), s.SingleLine(true))
 		if d.Kind != "range" && !isPosition(d.Kind) { // those take the up and down colors
-			a.well("画线颜色", drawColor(d, k), func(h hexColor) {
+			a.drawingColorControl(t, k, "画线颜色", drawColor(d, k), func(h hexColor) {
 				a.remember("color:" + id)
 				d.Color = h
 				a.save()
-			}).Tooltip(lang.T("颜色"))
+			}, true, nil).Tooltip(lang.T("颜色"))
 		}
 		switch d.Kind {
 		case "text", "callout", "arrow_up", "arrow_down":

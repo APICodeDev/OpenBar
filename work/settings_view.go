@@ -168,6 +168,7 @@ func (a *application) settingsDialog(t *ui.Theme, k palette) {
 		return
 	}
 	page := modelValue(a, func() int { return a.page })
+	revision := modelValue(a, func() int { return a.settingsRevision })
 	wh := func() float32 { return min(680, c.Size().Get().Height-48) }
 	dialogBase(&a.dialog, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.45)))
@@ -183,10 +184,16 @@ func (a *application) settingsDialog(t *ui.Theme, k palette) {
 						}
 					})
 				})
-				ui.DynamicOn(page.Get, func(i int) {
+				ui.DynamicOn(func() [2]int { return [2]int{page.Get(), revision.Get()} }, func(state [2]int) {
+					i := state[0]
 					pg := settingsPages[i]
 					ui.ScrollView().Key("settings-"+pg.label).Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Padding(0, 28, 24, 16)).Children(func() { pg.build(a, t, k) })
+						ui.Column().Style(s.Width(s.Fill), s.Padding(0, 28, 24, 16)).Children(func() {
+							k := paletteFor(t.Dark)
+							st := a.set.Chart
+							k.up, k.down = st.Up.or(k.up), st.Down.or(k.down)
+							pg.build(a, t, k.withInk(&st, st.Background.or(k.bg)))
+						})
 					})
 				})
 			})
@@ -196,6 +203,7 @@ func (a *application) settingsDialog(t *ui.Theme, k palette) {
 						theme := a.set.Chart.Theme
 						a.set.Chart = defaultStyle()
 						a.set.Chart.Theme = theme
+						a.settingsRevision++
 						a.publishUI()
 					})
 				})
@@ -295,16 +303,17 @@ func (a *application) dropdown(key string, opts []option, cur string, set func(s
 	}).Key(key).Style(s.Width(240)).Label(lang.T(key))
 }
 
-// well is a color well showing cur; set takes the color the user picks.
-func (a *application) well(key string, cur s.Color, set func(hexColor)) ui.Element {
-	color := ui.NewSignal(cur)
-	return ui.ColorWell(color).OnChange(func() { set(hexColor(color.Peek())); a.publishUI(); a.cell.repaintData() }).Key(key).Label(lang.T(key))
+// well follows the effective color, including inherited defaults.
+func (a *application) well(key string, read func() (s.Color, hexColor), set func(hexColor)) ui.Element {
+	theme := ui.Current().Theme()
+	current, _ := read()
+	return a.drawingColorControl(theme, a.pal, key, current, set, false, read)
 }
 
 // upDown is a pair of color wells, for rising and for falling bars.
-func (a *application) upDown(key string, up, down *hexColor, defUp, defDown s.Color) {
-	a.well(key+"涨", up.or(defUp), func(h hexColor) { *up = h }).Label(lang.F("%s%s颜色", lang.T(key), lang.T("上涨"))).Tooltip(lang.T("上涨"))
-	a.well(key+"跌", down.or(defDown), func(h hexColor) { *down = h }).Label(lang.F("%s%s颜色", lang.T(key), lang.T("下跌"))).Tooltip(lang.T("下跌"))
+func (a *application) upDown(key string, up, down *hexColor, defaults func() (s.Color, s.Color)) {
+	a.well(key+"涨", func() (s.Color, hexColor) { def, _ := defaults(); return up.or(def), *up }, func(h hexColor) { *up = h }).Label(lang.F("%s%s颜色", lang.T(key), lang.T("上涨"))).Tooltip(lang.T("上涨"))
+	a.well(key+"跌", func() (s.Color, hexColor) { _, def := defaults(); return down.or(def), *down }, func(h hexColor) { *down = h }).Label(lang.F("%s%s颜色", lang.T(key), lang.T("下跌"))).Tooltip(lang.T("下跌"))
 }
 
 // lookPage is what the window looks like and speaks, the things looked for
@@ -351,18 +360,32 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 		def := paletteFor(t.Dark)
 		ui.Button(lang.T("绿涨红跌")).OnClick(func() {
 			st.colors(hexColor{}, hexColor{}, hexColor{})
+			a.settingsRevision++
+			a.publishUI()
+			a.cell.repaintData()
 		})
 		ui.Button(lang.T("红涨绿跌")).OnClick(func() {
 			st.colors(hexColor(def.down), hexColor(def.up), hexColor{})
+			a.settingsRevision++
+			a.publishUI()
+			a.cell.repaintData()
 		})
 		ui.Button(lang.T("白涨黑跌")).OnClick(func() {
 			st.mono(t.Dark)
+			a.settingsRevision++
+			a.publishUI()
+			a.cell.repaintData()
 		})
 	})
-	a.checkRow(&st.Body, "实体", func() { a.upDown("实体", &st.Up, &st.Down, paletteFor(t.Dark).up, paletteFor(t.Dark).down) })
-	a.checkRow(&st.Borders, "边框", func() { a.upDown("边框", &st.BorderUp, &st.BorderDown, k.up, k.down) })
-	a.checkRow(&st.Wick, "影线", func() { a.upDown("影线", &st.WickUp, &st.WickDown, k.up, k.down) })
-	row("折线和面积", func() { a.well("折线", st.Line.or(k.accent), func(h hexColor) { st.Line = h }) })
+	def := paletteFor(t.Dark)
+	bodyColors := func() (s.Color, s.Color) { return def.up, def.down }
+	barColors := func() (s.Color, s.Color) { return st.Up.or(def.up), st.Down.or(def.down) }
+	a.checkRow(&st.Body, "实体", func() { a.upDown("实体", &st.Up, &st.Down, bodyColors) })
+	a.checkRow(&st.Borders, "边框", func() { a.upDown("边框", &st.BorderUp, &st.BorderDown, barColors) })
+	a.checkRow(&st.Wick, "影线", func() { a.upDown("影线", &st.WickUp, &st.WickDown, barColors) })
+	row("折线和面积", func() {
+		a.well("折线", func() (s.Color, hexColor) { return st.Line.or(k.accent), st.Line }, func(h hexColor) { st.Line = h })
+	})
 	// What reads on the chart in the up and down colors: the last price's
 	// label and line, the legend, the top bar's price, the watchlist's moves.
 	row("标签和文字", func() {
@@ -371,10 +394,14 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 	})
 	ui.Show(modelValue(a, func() bool { return st.Ink == "custom" }), func() {
 		row("文字颜色", func() {
-			auto := *st
-			auto.Ink = ""
-			def := k.withInk(&auto, st.Background.or(k.bg))
-			a.upDown("文字", &st.InkUp, &st.InkDown, def.upInk, def.downInk)
+			a.upDown("文字", &st.InkUp, &st.InkDown, func() (s.Color, s.Color) {
+				auto := *st
+				auto.Ink = ""
+				colors := def
+				colors.up, colors.down = barColors()
+				colors = colors.withInk(&auto, st.Background.or(colors.bg))
+				return colors.upInk, colors.downInk
+			})
 		})
 	})
 	a.checkRow(&st.PrevClose, "按前收盘价着色", nil)
@@ -396,20 +423,22 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 func (a *application) chartPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
 	section(t, "背景和网格")
-	row("背景", func() { a.well("背景", st.Background.or(k.bg), func(h hexColor) { st.Background = h }) })
+	row("背景", func() {
+		a.well("背景", func() (s.Color, hexColor) { return st.Background.or(k.bg), st.Background }, func(h hexColor) { st.Background = h })
+	})
 	a.checkRow(&st.VertGrid, "垂直网格线", func() {
-		a.well("垂直网格线颜色", st.VertColor.or(k.grid), func(h hexColor) { st.VertColor = h })
+		a.well("垂直网格线颜色", func() (s.Color, hexColor) { return st.VertColor.or(k.grid), st.VertColor }, func(h hexColor) { st.VertColor = h })
 	})
 	a.checkRow(&st.HorzGrid, "水平网格线", func() {
-		a.well("水平网格线颜色", st.HorzColor.or(k.grid), func(h hexColor) { st.HorzColor = h })
+		a.well("水平网格线颜色", func() (s.Color, hexColor) { return st.HorzColor.or(k.grid), st.HorzColor }, func(h hexColor) { st.HorzColor = h })
 	})
 	a.checkRow(&st.Breaks, "交易日分隔线", func() {
-		a.well("分隔线颜色", st.BreakColor.or(k.breaks()), func(h hexColor) { st.BreakColor = h })
+		a.well("分隔线颜色", func() (s.Color, hexColor) { return st.BreakColor.or(k.breaks()), st.BreakColor }, func(h hexColor) { st.BreakColor = h })
 		a.dropdown("分隔线线型", crossStyles, st.BreakStyle, func(v string) { st.BreakStyle = v }).Style(s.Width(120))
 		a.dropdown("分隔线粗细", lineWidths, strconv.Itoa(st.BreakWidth), func(v string) { st.BreakWidth, _ = strconv.Atoi(v) }).Style(s.Width(96))
 	})
 	row("十字光标", func() {
-		a.well("十字光标颜色", st.Cross.or(k.cross), func(h hexColor) { st.Cross = h })
+		a.well("十字光标颜色", func() (s.Color, hexColor) { return st.Cross.or(k.cross), st.Cross }, func(h hexColor) { st.Cross = h })
 		a.dropdown("十字光标线型", crossStyles, st.CrossStyle, func(v string) { st.CrossStyle = v }).Style(s.Width(120))
 	})
 	a.checkRow(&st.Watermark, "水印", nil)
@@ -451,7 +480,7 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 		a.dropdown("自动和对数按钮", buttonModes, st.Buttons, func(v string) { st.Buttons = v })
 	})
 	row("坐标文字", func() {
-		a.well("坐标文字颜色", st.TextColor.or(k.muted), func(h hexColor) { st.TextColor = h })
+		a.well("坐标文字颜色", func() (s.Color, hexColor) { return st.TextColor.or(k.muted), st.TextColor }, func(h hexColor) { st.TextColor = h })
 		a.dropdown("坐标文字大小", textSizes, strconv.Itoa(int(st.TextSize)), func(v string) { st.TextSize, _ = strconv.ParseFloat(v, 64) }).Style(s.Width(120))
 	})
 	a.checkRow(&st.NoOverlap, "无重叠标签", nil)

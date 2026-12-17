@@ -32,6 +32,7 @@ type settings struct {
 	Watch      []string
 	Chart      style
 	Drawings   map[string][]drawing // by market
+	DrawColors []hexColor           `json:",omitempty"`
 	Magnet     bool
 	AutoUpdate bool // check for a new version now and then
 	// FuturesRTH shows futures' intraday bars in the regular trading hours

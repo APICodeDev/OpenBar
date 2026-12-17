@@ -220,7 +220,9 @@ func (st style) band() (top, bottom float32) {
 // unset, it is "".
 type hexColor mygostyle.Color
 
-func (h hexColor) set() bool { return h.R != 0 || h.G != 0 || h.B != 0 || h.A != 0 }
+func (h hexColor) set() bool {
+	return mygostyle.Color(h).IsSet() || h.R != 0 || h.G != 0 || h.B != 0 || h.A != 0
+}
 
 // or is the color, or def while it is unset.
 func (h hexColor) or(def mygostyle.Color) mygostyle.Color {

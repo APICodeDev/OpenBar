@@ -144,7 +144,8 @@ func (a *application) render() {
 		k[1].apply(d)
 		c.SetThemes(l, d)
 	})
-	paletteState := ui.NewMemo(func() palette { return makePalette(c.Theme().Dark) })
+	themeState := ui.NewMemo(c.Theme)
+	paletteState := ui.NewMemo(func() palette { return makePalette(themeState.Get().Dark) })
 	a.cell = a.activeCell()
 	a.syncBooks()
 	replayKeys := modelValue(a, func() [3]bool { return [3]bool{a.replay.active, a.replay.picking, a.modalOpen() || a.typing()} })
@@ -254,7 +255,9 @@ func (a *application) render() {
 		}
 		for _, dialog := range dialogs {
 			open := modelValue(a, dialog.open)
-			region(func(t *ui.Theme, k palette) { ui.DynamicOn(open.Get, func(bool) { dialog.build(t, k) }) })
+			ui.DynamicOn(func() [2]bool { return [2]bool{themeState.Get().Dark, english.Get()} }, func([2]bool) {
+				ui.DynamicOn(open.Get, func(bool) { dialog.build(themeState.Peek(), paletteState.Peek()) })
+			})
 		}
 	})
 }
