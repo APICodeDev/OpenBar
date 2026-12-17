@@ -285,7 +285,7 @@ func (a *application) microFound(fp *footprint, found []microEvent) {
 		m.events = m.events[over:]
 	}
 	for _, ind := range a.indicators {
-		if ind.Kind == "micro" && !ind.Hidden && len(ind.Params) > 0 && ind.Params[0] == 1 {
+		if ind.Kind == "micro" && a.indShown(&ind) && len(ind.Params) > 0 && ind.Params[0] == 1 {
 			for _, ev := range found {
 				a.microAlert(a.symbol, a.microText(a.symbol, ev))
 			}

@@ -268,7 +268,7 @@ func (a *application) drawLiqBubbles(p *ui.Painter, plot ui.Rect, bars []market.
 	}
 	floor := math.Inf(1)
 	for _, ind := range a.indicators {
-		if kind, ok := kindOf(ind.Kind); ok && !ind.Hidden && len(ind.Params) > liqBubble && ind.Params[liqBubble] > 0 {
+		if kind, ok := kindOf(ind.Kind); ok && a.indShown(&ind) && len(ind.Params) > liqBubble && ind.Params[liqBubble] > 0 {
 			if _, reads := kind.live.(liqReader); reads {
 				floor = min(floor, ind.Params[liqBubble])
 			}

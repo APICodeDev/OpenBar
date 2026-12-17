@@ -259,7 +259,7 @@ func (a *application) drawVPVR(p *ui.Painter, plot ui.Rect, bars []market.Bar, f
 	}
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if ind.Hidden || ind.Kind != "vpvr" {
+		if !a.indShown(ind) || ind.Kind != "vpvr" {
 			continue
 		}
 		k, ok := kindOf(ind.Kind)

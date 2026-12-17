@@ -152,6 +152,9 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 		}
 		over := 0
 		for j := range a.indicators {
+			if a.indicators[j].hiddenOnInterval(a.currentInterval()) {
+				continue
+			}
 			if kind, ok := kindOf(a.indicators[j].Kind); ok && !kind.pane {
 				over++
 				if !a.indCollapsed {
@@ -983,7 +986,7 @@ func (a *application) closeIndicator(keep bool) {
 }
 
 // indTabs are the pages of an indicator's settings, after TradingView's:
-// its inputs, the style of its plots and what of it shows.
+// its inputs, the style of its plots, and the bar sizes and parts it shows.
 var indTabs = []string{"输入", "样式", "可见范围"}
 
 // indicatorNote says why a page has nothing to show.
@@ -992,8 +995,9 @@ func indicatorNote(t *ui.Theme, text string) {
 }
 
 // indicatorDialog sets an indicator up on three tabs, as TradingView's:
-// 输入 its parameters, 样式 its plots' colors, widths and line styles, and
-// 可见范围 what of it shows. As the chart settings, what changes shows at once.
+// 输入 its parameters, 样式 its plots' switches, colors, widths and line
+// styles, and 可见范围 the bar sizes it shows on and what of it shows. As the
+// chart settings, what changes shows at once.
 func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 	c := ui.Current()
 	if a.indEditing && !a.indDialog { // closed by Escape or a click beside it
@@ -1111,8 +1115,8 @@ func (a *application) indicatorInputsPage(t *ui.Theme, kind *indKind, ind *indic
 	}
 }
 
-// indicatorStylePage is 样式: each plot's colors, its line's width and its
-// line style, as TradingView's.
+// indicatorStylePage is 样式: each plot's show switch, colors, line width
+// and line style, then the last value labels, as TradingView's.
 func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, ind *indicator, id string) {
 	sc := kind.script
 	shown := 0
@@ -1125,7 +1129,11 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 		title := lang.T(pl.name)
 		styleRow := func(controls func()) {
 			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
-				ui.Text(title).Style(mygostyle.FontSize(13), mygostyle.Width(150), mygostyle.NoShrink(true))
+				visible := ui.NewSignal(!ind.plotHidden(kind, j))
+				ui.Checkbox(visible, title).OnChange(func() {
+					ind.setPlotHidden(len(kind.plots), j, !visible.Peek())
+					a.cell.repaintData()
+				}).Key(key+"-vis").Style(mygostyle.Width(160), mygostyle.NoShrink(true)).Label(lang.F("显示 %s", title))
 				ui.Row().Style(mygostyle.Grow(1), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(controls)
 			})
 		}
@@ -1140,11 +1148,17 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 				ind.setLineStyle(len(kind.plots), j, st)
 			}).Style(mygostyle.Width(96), mygostyle.MinWidth(96)).Label(lang.F("%s线型", title))
 		}
+		width := func() {
+			widthButtons(t, k, key+"-width", ind.Widths[j], func(w float64) {
+				ind.Widths[j] = w
+				a.cell.repaintData()
+			})
+		}
 		switch {
 		case pl.dynamic:
 			styleRow(func() {
 				ui.Text(lang.T("颜色随脚本")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Width(60))
-				widthButtons(t, k, key+"-width", ind.Widths[j], func(w float64) { ind.Widths[j] = w })
+				width()
 				lineStyle()
 			})
 		case pl.style != plotLine:
@@ -1159,46 +1173,76 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 		default:
 			styleRow(func() {
 				a.well(key+"-color", func() (mygostyle.Color, hexColor) { return ind.color(kind, j), ind.Colors[j] }, func(h hexColor) { ind.Colors[j] = h }).Label(lang.F("%s线色", title)).Tooltip(lang.T("线色"))
-				widthButtons(t, k, key+"-width", ind.Widths[j], func(w float64) { ind.Widths[j] = w })
+				width()
 				lineStyle()
 			})
 		}
 	}
 	if shown == 0 {
 		indicatorNote(t, "此指标没有可调样式。")
+	} else {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
+			labels := ui.NewSignal(!ind.NoLabels)
+			ui.Checkbox(labels, lang.T("最后值标签")).OnChange(func() {
+				ind.NoLabels = !labels.Peek()
+				a.cell.repaintData()
+			}).Key("ind-" + id + "-labels").Label(lang.F("%s 最后值标签", kind.short))
+		})
 	}
 }
 
-// indicatorVisibilityPage is 可见范围: whether the kind fits the price axis's
-// scale, which of its plots show, and which of a script's layers (lines,
-// fills, boxes, labels…) do.
+// indicatorVisibilityPage is 可见范围: the bar sizes the kind shows on, then
+// whether it fits the price axis's scale and which of a script's layers
+// (lines, fills, boxes, labels…) do, as TradingView's.
 func (a *application) indicatorVisibilityPage(t *ui.Theme, kind *indKind, ind *indicator, id string) {
 	sc := kind.script
+	ui.Text(lang.T("在这些周期上显示：")).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.Padding(8, 0, 10, 0))
+	ivs := a.allIntervals()
+	const cols = 3
+	for start := 0; start < len(ivs); start += cols {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(34), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
+			for j := range cols {
+				if start+j >= len(ivs) {
+					ui.Box().Style(mygostyle.Grow(1))
+					continue
+				}
+				iv := ivs[start+j]
+				onValue := ui.NewSignal(!ind.hiddenOnInterval(iv.key))
+				ui.Box().Style(mygostyle.Grow(1), mygostyle.MinWidth(0)).Children(func() {
+					ui.Checkbox(onValue, iv.name()).OnChange(func() {
+						if onValue.Peek() {
+							ind.HideOn = slices.DeleteFunc(ind.HideOn, func(s string) bool { return s == iv.key })
+						} else if !ind.hiddenOnInterval(iv.key) {
+							ind.HideOn = append(ind.HideOn, iv.key)
+						}
+						if len(ind.HideOn) == 0 {
+							ind.HideOn = nil
+						}
+						a.cell.repaintData()
+						if a.cell.legendRevision != nil {
+							a.cell.legendRevision.Set(a.cell.legendRevision.Peek() + 1)
+						}
+					}).Key("ind-visible-" + id + "-" + iv.key).Label(lang.F("%s %s 显示", kind.short, iv.name()))
+				})
+			}
+		})
+	}
+	ui.Text(lang.T("在没勾的周期上看不到它，也点不到它。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(10, 0, 0, 0))
+
 	toggle := func(key, title string, on bool, set func(bool)) {
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Align(mygostyle.Center)).Children(func() {
 			curValue := ui.NewSignal(on)
 			ui.Checkbox(curValue, title).OnChange(func() { set(curValue.Peek()); a.cell.repaintData() }).Key(key).Style(mygostyle.Width(150), mygostyle.NoShrink(true)).Label(lang.F("显示 %s", title))
 		})
 	}
-	n := 0
 	if (!kind.pane || sc != nil && sc.ForceOverlay) && kind.key != "vpvr" {
-		n++
-		scaled := ui.NewSignal(!ind.NoScale)
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Align(mygostyle.Center)).Children(func() {
+			scaled := ui.NewSignal(!ind.NoScale)
 			ui.Checkbox(scaled, lang.T("参与价格轴自动缩放")).OnChange(func() { ind.NoScale = !scaled.Peek(); a.cell.repaintData() }).Key("ind-" + id + "-scale")
 		})
 	}
-	for j, pl := range kind.plots {
-		if pl.hidden {
-			continue
-		}
-		n++
-		title := lang.T(pl.name)
-		toggle("ind-"+id+"-"+strconv.Itoa(j)+"-vis", title, !ind.plotHidden(kind, j), func(v bool) { ind.setPlotHidden(len(kind.plots), j, !v) })
-	}
 	if sc != nil {
 		itemToggle := func(itemKey, title string) {
-			n++
 			toggle("ind-"+id+"-"+itemKey, title, !ind.itemHidden(itemKey), func(v bool) { ind.setItemHidden(itemKey, !v) })
 		}
 		for j, h := range sc.Hlines {
@@ -1234,9 +1278,6 @@ func (a *application) indicatorVisibilityPage(t *ui.Theme, kind *indKind, ind *i
 				itemToggle(layer.key, lang.T(layer.name))
 			}
 		}
-	}
-	if n == 0 {
-		indicatorNote(t, "此指标没有可切换显示的项目。")
 	}
 }
 

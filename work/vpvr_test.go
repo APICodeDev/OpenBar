@@ -375,16 +375,23 @@ func TestVPVRUIEndToEnd(t *testing.T) {
 			t.Errorf("English VPVR settings missing %q; texts=%v", want, tt.Texts())
 		}
 	}
-	for _, page := range []string{"Style", "Visibility"} {
-		click(t, tt, page)
-		for _, s := range tt.Texts() {
-			if han(s) {
-				t.Errorf("Chinese leaked in English VPVR %s tab: %q", page, s)
-			}
+	click(t, tt, "Style")
+	if !tt.HasText("Value area") {
+		t.Errorf("English VPVR Style tab missing the plot %q; texts=%v", "Value area", tt.Texts())
+	}
+	for _, s := range tt.Texts() {
+		if han(s) {
+			t.Errorf("Chinese leaked in English VPVR Style tab: %q", s)
 		}
-		if !tt.HasText("Value area") {
-			t.Errorf("English VPVR %s tab missing the plot %q; texts=%v", page, "Value area", tt.Texts())
+	}
+	click(t, tt, "Visibility")
+	for _, s := range tt.Texts() {
+		if han(s) {
+			t.Errorf("Chinese leaked in English VPVR Visibility tab: %q", s)
 		}
+	}
+	if !tt.HasText("Show on these intervals:") {
+		t.Errorf("English VPVR Visibility tab missing the intervals heading; texts=%v", tt.Texts())
 	}
 	a.closeIndicator(false)
 }

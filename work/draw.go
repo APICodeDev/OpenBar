@@ -449,7 +449,7 @@ func (a *application) scriptBarColors() func(i int) (mygostyle.Color, bool) {
 	for n := range a.indicators {
 		ind := &a.indicators[n]
 		k, _ := kindOf(ind.Kind)
-		if ind.Hidden || k == nil || k.script == nil || len(k.script.Barcolors) == 0 {
+		if !a.indShown(ind) || k == nil || k.script == nil || len(k.script.Barcolors) == 0 {
 			continue
 		}
 		s := a.seriesFor(ind)
@@ -709,7 +709,7 @@ func (a *application) canCacheChart(r ui.Rect, hy float32, over bool) bool {
 		return false
 	}
 	for i := range a.indicators {
-		if !a.indicators[i].Hidden && a.indicators[i].Kind == "micro" {
+		if a.indShown(&a.indicators[i]) && a.indicators[i].Kind == "micro" {
 			return false
 		}
 	}

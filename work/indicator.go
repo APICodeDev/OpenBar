@@ -239,10 +239,14 @@ type indicator struct {
 	PlotOff []bool          `json:",omitempty"` // by plot; true hides plot j
 	Hide    map[string]bool `json:",omitempty"` // script layer keys hidden
 	Hidden  bool
-	Height  float64 `json:",omitempty"` // a pane's share of the chart's height
-	Source  string  `json:",omitempty"` // a key of sources, "" the close
-	Offset  float64 `json:",omitempty"` // bars the plots are drawn to the right
-	Toggles bool    `json:",omitempty"` // its switches shown under its legend row: see switches
+	HideOn  []string `json:",omitzero"` // the intervals it is hidden on, as TradingView's 可见范围
+	// NoLabels hides its newest values on the axes, as TradingView's last
+	// value label switch does.
+	NoLabels bool    `json:",omitempty"`
+	Height   float64 `json:",omitempty"` // a pane's share of the chart's height
+	Source   string  `json:",omitempty"` // a key of sources, "" the close
+	Offset   float64 `json:",omitempty"` // bars the plots are drawn to the right
+	Toggles  bool    `json:",omitempty"` // its switches shown under its legend row: see switches
 	// NoScale keeps an overlay out of the price axis's auto scale, as
 	// TradingView's "No scale": the candles fill the chart, and it runs off
 	// it where it strays.
@@ -259,6 +263,27 @@ func (k *indKind) switches() []int {
 		}
 	}
 	return out
+}
+
+// hiddenOnInterval reports whether ind is set not to show on bars of iv.
+func (ind *indicator) hiddenOnInterval(iv string) bool { return slices.Contains(ind.HideOn, iv) }
+
+// showsOn reports whether ind is drawn on bars of iv: not hidden by its
+// legend's eye, and not hidden on iv by its 可见范围.
+func (ind *indicator) showsOn(iv string) bool { return !ind.Hidden && !ind.hiddenOnInterval(iv) }
+
+// currentInterval is the bar size of the chart being drawn or handled.
+func (a *application) currentInterval() string {
+	if a.cell != nil {
+		return a.cell.interval
+	}
+	return a.interval
+}
+
+// indShown reports whether ind is drawn on the chart being drawn: not hidden
+// by its legend's eye and not hidden on the chart's bar size.
+func (a *application) indShown(ind *indicator) bool {
+	return ind != nil && ind.showsOn(a.currentInterval())
 }
 
 func (ind *indicator) plotHidden(k *indKind, j int) bool {
@@ -334,6 +359,15 @@ const (
 // fix fits what a damaged or older file holds to the kind, and reports
 // whether the kind is one this program knows.
 func (ind *indicator) fix() bool {
+	if len(ind.HideOn) > 0 {
+		var clean []string
+		for _, iv := range ind.HideOn {
+			if iv != "" && !slices.Contains(clean, iv) {
+				clean = append(clean, iv)
+			}
+		}
+		ind.HideOn = clean
+	}
 	k, ok := kindOf(ind.Kind)
 	if !ok {
 		return false
@@ -436,6 +470,7 @@ func fixIndicators(list []indicator) []indicator {
 func cloneIndicator(ind indicator) indicator {
 	ind.Params, ind.Colors, ind.Downs, ind.Widths = slices.Clone(ind.Params), slices.Clone(ind.Colors), slices.Clone(ind.Downs), slices.Clone(ind.Widths)
 	ind.PlotOff, ind.Hide, ind.Styles = slices.Clone(ind.PlotOff), maps.Clone(ind.Hide), slices.Clone(ind.Styles)
+	ind.HideOn = slices.Clone(ind.HideOn)
 	return ind
 }
 

@@ -43,6 +43,9 @@ type paneView struct {
 func (a *application) layout(h float32) (mainH float32, panes []paneBox) {
 	var want float32
 	for i := range a.indicators {
+		if a.indicators[i].hiddenOnInterval(a.currentInterval()) {
+			continue
+		}
 		if k, ok := kindOf(a.indicators[i].Kind); ok && k.pane {
 			want += float32(a.indicators[i].Height) * h
 			panes = append(panes, paneBox{idx: i})
@@ -286,7 +289,7 @@ func (a *application) valueText(k *indKind, v float64) string {
 func (a *application) overlays(fn func(ind *indicator, k *indKind, s *series)) {
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if k, ok := kindOf(ind.Kind); ok && (!k.pane || k.script != nil && k.script.ForceOverlay) && !ind.Hidden {
+		if k, ok := kindOf(ind.Kind); ok && (!k.pane || k.script != nil && k.script.ForceOverlay) && a.indShown(ind) {
 			fn(ind, k, a.seriesFor(ind))
 		}
 	}
@@ -401,6 +404,9 @@ func (a *application) overlayTags(y func(float64) float32, text func(float64) st
 	tags := slices.Clone(extra)
 	if a.set.Chart.IndValues {
 		a.overlays(func(ind *indicator, k *indKind, s *series) {
+			if ind.NoLabels {
+				return
+			}
 			if k.key == "vpvr" {
 				if from, to, ok := a.visibleSpan(); ok {
 					if prof := a.vpvrProfile(ind, from, to); len(prof.Bins) > 0 {
@@ -435,6 +441,9 @@ type newest struct {
 // newestTags are the values of ind's lines on the newest bar, in their colors:
 // of those over the candles, main, or of those in its pane.
 func (a *application) newestTags(ind *indicator, k *indKind, s *series, main bool) []newest {
+	if ind.NoLabels {
+		return nil
+	}
 	var out []newest
 	bars, _ := a.displayBars()
 	last := len(bars) - 1
@@ -582,13 +591,13 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 	pv := a.paneView(ind.ID)
 	var s *series
 	lo, hi := math.Inf(1), math.Inf(-1)
-	if !ind.Hidden && kind.script != nil {
+	if a.indShown(ind) && kind.script != nil {
 		s = a.seriesFor(ind)
 		lo, hi = scriptRangeFor(ind, kind, s, from, to, lo, hi, false)
 		if !pv.scale.manual && !ind.itemHidden("labels") && s.vm != nil && s.vm.Err == nil {
 			lo, hi = paneTextRange(p, s.drawingObjects().labels, from, to, ax, lo, hi)
 		}
-	} else if !ind.Hidden && kind.broken == "" {
+	} else if a.indShown(ind) && kind.broken == "" {
 		s = a.seriesFor(ind)
 		for plIdx, pl := range kind.plots {
 			if ind.plotHidden(kind, plIdx) {
