@@ -2179,4 +2179,9 @@ var en = map[string]string{
 	"周期筛选 %s":        "Period filter %s",
 	"%s · 可添加策略（%d）": "%s · strategies to add (%d)",
 	"该周期暂无可添加策略，点「全部」查看其他周期。": "No strategies for this period. Tap All to see the others.",
+
+	"起点":    "Start point",
+	"终点":    "End point",
+	"端点":    "Endpoints",
+	"普通|端点": "Normal",
 }

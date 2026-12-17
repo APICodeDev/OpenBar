@@ -51,6 +51,8 @@ type drawing struct {
 	Mid       tri      `json:",omitzero"` // a middle line
 	Labels    tri      `json:",omitzero"` // its prices and times on the axes
 	Stats     tri      `json:",omitzero"` // what it measures, read out
+	StartHead tri      `json:",omitzero"` // a path's start, plain by default
+	EndHead   tri      `json:",omitzero"` // a path's end, an arrow by default
 	Color2    hexColor `json:",omitzero"` // a range's falling, a position's loss, a text's border
 	Border    bool     `json:",omitzero"` // a text's
 	TextColor hexColor `json:",omitzero"` // a line's text's
@@ -975,22 +977,30 @@ func (a *application) drawGannBox(p *ui.Painter, plot ui.Rect, m mapper, d *draw
 	}
 }
 
-// pathHead draws the arrowhead at a path's last point, pointing on from
-// the last point before it elsewhere.
+// pathHead draws the arrowheads at a path's ends, each pointing on from the
+// nearest point before it elsewhere.
 func pathHead(p *ui.Painter, d *drawing, at func(point) (float32, float32), w float32, col mygostyle.Color) {
-	tx, ty := at(d.Pts[len(d.Pts)-1])
-	for i := len(d.Pts) - 2; i >= 0; i-- {
-		fx, fy := at(d.Pts[i])
-		l := float32(math.Hypot(float64(tx-fx), float64(ty-fy)))
-		if l < 1 {
-			continue
+	head := func(tip, step int) {
+		tx, ty := at(d.Pts[tip])
+		for i := tip + step; i >= 0 && i < len(d.Pts); i += step {
+			fx, fy := at(d.Pts[i])
+			l := float32(math.Hypot(float64(tx-fx), float64(ty-fy)))
+			if l < 1 {
+				continue
+			}
+			ux, uy, size := (tx-fx)/l, (ty-fy)/l, max(14, 4*w) // past the grip on its tip
+			// Back along the line and out to either side, 30° off it.
+			bx, by := tx-ux*size*0.87, ty-uy*size*0.87
+			strokeLine(p, bx-uy*size/2, by+ux*size/2, tx, ty, w, col, lineSolid)
+			strokeLine(p, bx+uy*size/2, by-ux*size/2, tx, ty, w, col, lineSolid)
+			return
 		}
-		ux, uy, size := (tx-fx)/l, (ty-fy)/l, max(14, 4*w) // past the grip on its tip
-		// Back along the line and out to either side, 30° off it.
-		bx, by := tx-ux*size*0.87, ty-uy*size*0.87
-		strokeLine(p, bx-uy*size/2, by+ux*size/2, tx, ty, w, col, lineSolid)
-		strokeLine(p, bx+uy*size/2, by-ux*size/2, tx, ty, w, col, lineSolid)
-		return
+	}
+	if d.StartHead.on(false) {
+		head(0, 1)
+	}
+	if d.EndHead.on(true) {
+		head(len(d.Pts)-1, -1)
 	}
 }
 
