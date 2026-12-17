@@ -203,7 +203,7 @@ func scriptRangeFor(ind *indicator, k *indKind, s *series, from, to int, lo, hi 
 	}
 	for j, sh := range sc.Shapes {
 		key := fmt.Sprintf("shape:%d", j)
-		if sh.Location != pine.LocAbsolute || ind.itemHidden(key) || s.off(key) || onCandles(k.pane, sh.ForceOverlay) != main {
+		if ind.shapeLoc(j, sh) != pine.LocAbsolute || ind.itemHidden(key) || s.off(key) || onCandles(k.pane, sh.ForceOverlay) != main {
 			continue
 		}
 		off := s.vm.ShapeOff[j]
@@ -328,7 +328,7 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		if key := fmt.Sprintf("shape:%d", j); ind.itemHidden(key) || s.off(key) || !cv.holds(sh.ForceOverlay) {
 			continue
 		}
-		drawShapes(cv, s, j, sh)
+		drawShapes(cv, ind, s, j, sh)
 	}
 	// The objects, boxes under lines under labels, as TradingView stacks them.
 	if !ind.itemHidden("polylines") {
@@ -1451,7 +1451,7 @@ func clipFill(out, poly []fillVertex, price float64, above bool) []fillVertex {
 var shapeSizes = []float32{9, 6, 9, 13, 18, 26}
 
 // drawShapes marks the bars where shape j's series holds.
-func drawShapes(cv canvas, s *series, j int, sh pine.Shape) {
+func drawShapes(cv canvas, ind *indicator, s *series, j int, sh pine.Shape) {
 	vm, p := s.vm, cv.p
 	vals, cols, off := vm.ShapeVals[j], vm.ShapeCols[j], vm.ShapeOff[j]
 	sz := shapeSizes[min(max(sh.Size, 0), len(shapeSizes)-1)]
@@ -1468,6 +1468,9 @@ func drawShapes(cv canvas, s *series, j int, sh pine.Shape) {
 			continue
 		}
 		c, ok := toColor(cols[i])
+		if ind != nil && j < len(ind.ShapeColors) && ind.ShapeColors[j].set() {
+			c, ok = mygostyle.Color(ind.ShapeColors[j]), true
+		}
 		if !ok {
 			continue
 		}
@@ -1482,6 +1485,8 @@ func drawShapes(cv canvas, s *series, j int, sh pine.Shape) {
 			if v < 0 {
 				loc, style = pine.LocAboveBar, pine.ShapeArrowDown
 			}
+		} else {
+			loc = ind.shapeLoc(j, sh)
 		}
 		if !cv.main && (loc == pine.LocAboveBar || loc == pine.LocBelowBar) {
 			loc = map[int]int{pine.LocAboveBar: pine.LocTop, pine.LocBelowBar: pine.LocBottom}[loc]

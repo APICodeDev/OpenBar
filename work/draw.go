@@ -850,7 +850,12 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	}
 	yMid := func(v float64) float32 { return mid(y(v)) }
 	cmpTags := compareTags(cmps, from, to, yMid, priceText, pct, plot.Y, plot.Y+plot.H)
-	tags := a.overlayTags(yMid, priceText, plot.Y, plot.Y+plot.H, fixed, cmpTags...)
+	tags := a.overlayTags(yMid, func(ind *indicator, k *indKind, v float64) string {
+		if prec := ind.precision(k); prec >= 0 {
+			return formatPrice(v, prec)
+		}
+		return priceText(v)
+	}, plot.Y, plot.Y+plot.H, fixed, cmpTags...)
 	taken = append(taken, tagSpans(tags)...)
 
 	type mark struct {
@@ -1083,7 +1088,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		for i, pn := range panes {
 			if top := r.Y + pn.y; cy >= top && cy < top+pn.h {
 				ps := scales[i]
-				across(top, pn.h, a.valueText(ps.k, ps.sc.at(cy-top, ps.ax)))
+				across(top, pn.h, a.valueTextPrec(ps.k, ps.sc.at(cy-top, ps.ax), ps.prec))
 			}
 		}
 		ts := span(st.crossTime(t, ivMs), size+0.5, k.onLabel, 0)

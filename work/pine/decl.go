@@ -594,7 +594,10 @@ func shapeFn(char bool) func(c *compiler, a []cx, x *callX) (cx, error) {
 		if sz, ok := konstNum(a[9], 0); ok {
 			sh.Size = int(sz)
 		}
-		col, _, _ := colorArg(a[4], defaultPlotColor)
+		col, fixed, dynamic := colorArg(a[4], defaultPlotColor)
+		if !dynamic {
+			sh.Color = fixed
+		}
 		sh.ForceOverlay = c.forced(a[14])
 		return c.addShape(sh, a[0], col, or(a[5], 0), a[11], a[10], textCol), nil
 	}

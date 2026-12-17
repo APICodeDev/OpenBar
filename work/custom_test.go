@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/market"
+	"candle/pine"
 )
 
 const crossScript = `//@version=6
@@ -659,8 +660,8 @@ bgcolor(bar_index == last_bar_index - 10 ? #0000ff : na, offset = 3)
 	}
 }
 
-// barcolor colors the candles it gives a color, until its 显示 is off in the
-// style settings.
+// barcolor colors the candles it gives a color, until its barcolor layer is
+// hidden, as older settings can keep it.
 func TestCustomIndicatorBarcolor(t *testing.T) {
 	a, _ := customApp(t)
 	tt := newTester(a, true)
@@ -705,11 +706,15 @@ barcolor(bar_index > last_bar_index - 5 ? #ff00ff : na)
 	tt.Frame()
 	tt.Frame()
 	click(t, tt, "可见范围")
+	if _, ok := tt.Find("显示 K 线颜色 1"); ok {
+		t.Fatal("可见范围 still lists a script's barcolor layer")
+	}
+	click(t, tt, "样式")
 	click(t, tt, "显示 K 线颜色 1")
 	click(t, tt, "确认")
 	tt.Frame()
 	if magenta(body(colored)) {
-		t.Fatalf("barcolor hidden in the settings still colors the bar: %v", body(colored))
+		t.Fatalf("barcolor hidden still colors the bar: %v", body(colored))
 	}
 }
 
@@ -763,8 +768,11 @@ if barstate.islast
 	tt.Frame()
 	click(t, tt, "样式")
 	click(t, tt, "显示 Lower Line")
+	click(t, tt, "显示 框")
 	click(t, tt, "可见范围")
-	click(t, tt, "显示 方框")
+	if _, ok := tt.Find("显示 框"); ok {
+		t.Fatal("可见范围 still lists a script's box layer")
+	}
 	click(t, tt, "确认")
 	tt.Frame()
 
@@ -775,6 +783,89 @@ if barstate.islast
 	bx, by = win(a, m.v.x(last-10, m.w, len(m.bars)), m.y(m.bars[last].C))
 	if got := tt.Image().RGBAAt(int(bx), int(by)); got.B > 180 {
 		t.Fatalf("expected blue box to be hidden, got %v", got)
+	}
+}
+
+// A script without plots still fills 样式 with its shapes' rows and its
+// drawing objects, as TradingView's, and the output and input switches work.
+func TestCustomIndicatorShapeStyleRows(t *testing.T) {
+	a, dir := customApp(t)
+	files, _ := readScripts(dir, nil)
+	write(t, filepath.Join(dir, "Shape Style Test.pine"), `//@version=6
+indicator("Shape Style Test", overlay = true)
+len = input.int(14, "Length")
+plot(close, "Line", color = #00ff00)
+plotshape(bar_index % 7 == 0, "Bull FVG", shape.triangleup, location.belowbar, color.new(color.lime, 0), size = size.tiny)
+plotshape(bar_index % 9 == 0, "Bear FVG", shape.triangledown, location.abovebar, color.new(color.red, 0), size = size.tiny)
+if barstate.islast
+    box.new(bar_index - 20, close * 1.005, bar_index, close * 0.995, bgcolor = #0000ff, border_color = #0000ff)
+    label.new(bar_index, high, "L")
+    line.new(bar_index - 10, close, bar_index, close)
+    table.new(position.middle_right, 1, 1)
+`)
+	files, _ = readScripts(dir, files)
+	a.takeScripts(files, false)
+	ind := findInd(a, "pine:Shape Style Test")
+	if ind == nil {
+		t.Fatalf("not on the chart: %+v", a.indicators)
+	}
+	k, _ := kindOf(ind.Kind)
+	if len(k.script.Shapes) != 2 {
+		t.Fatalf("shapes %d, want 2", len(k.script.Shapes))
+	}
+	if got := packedHex(k.script.Shapes[0].Color); got != "#00e676ff" {
+		t.Fatalf("Bull FVG default color %q, want lime", got)
+	}
+	tt := newTester(a, true)
+	a.openIndicator(ind.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "样式")
+	if tt.HasText("此指标没有可调样式。") {
+		t.Fatal("样式 says there is nothing to style for a script with shapes")
+	}
+	for _, want := range []string{"显示 Bull FVG", "显示 Bear FVG", "图形对象", "显示 框", "显示 窗格标签",
+		"显示 线", "显示 表格", "输出值", "精确度", "价格坐标上的标签", "状态行中的值", "输入值", "状态行中的输入"} {
+		if !tt.HasText(want) {
+			t.Fatalf("样式 lacks %q; texts %q", want, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find("Bull FVG位置"); !ok {
+		t.Fatal("Bull FVG has no location control")
+	}
+	click(t, tt, "显示 Bull FVG")
+	if !ind.itemHidden("shape:0") {
+		t.Fatal("unchecking Bull FVG did not hide shape 0")
+	}
+	click(t, tt, "显示 框")
+	if !ind.itemHidden("boxes") {
+		t.Fatal("unchecking 框 did not hide the boxes")
+	}
+	click(t, tt, "状态行中的值")
+	if !ind.NoStatusValues {
+		t.Fatal("状态行中的值 did not set NoStatusValues")
+	}
+	panel := findBounds(t, tt, "Shape Style Test 设置")
+	tt.Wheel(testPoint(panel.X+panel.W/2, panel.Y+panel.H/2), 0, 600, false, 0)
+	tt.Advance(time.Second)
+	tt.Frame()
+	click(t, tt, "状态行中的输入")
+	if !ind.NoStatusInputs || tt.HasText("Shape Style Test 14") {
+		t.Fatalf("状态行中的输入 left NoStatusInputs %v, legend row still shows 14", ind.NoStatusInputs)
+	}
+	click(t, tt, "取消")
+	if ind.itemHidden("shape:0") || ind.itemHidden("boxes") || ind.NoStatusValues || ind.NoStatusInputs {
+		t.Fatalf("取消 kept changes: Hide %v NoStatusValues %v NoStatusInputs %v", ind.Hide, ind.NoStatusValues, ind.NoStatusInputs)
+	}
+	// Shape location and precision overrides persist through fix and clone.
+	ind.setShapeLoc(0, pine.LocAboveBar)
+	ind.Precision = 3
+	cp := cloneIndicator(*ind)
+	if !cp.fix() || cp.shapeLoc(0, k.script.Shapes[0]) != pine.LocAboveBar || cp.precision(k) != 2 {
+		t.Fatalf("copied overrides: loc %d precision %d", cp.shapeLoc(0, k.script.Shapes[0]), cp.precision(k))
+	}
+	if got := a.valueTextPrec(k, 1.23456, cp.precision(k)); got != "1.23" {
+		t.Fatalf("precision 2 formats %q, want 1.23", got)
 	}
 }
 

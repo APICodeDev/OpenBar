@@ -240,13 +240,25 @@ type indicator struct {
 	Hide    map[string]bool `json:",omitempty"` // script layer keys hidden
 	Hidden  bool
 	HideOn  []string `json:",omitzero"` // the intervals it is hidden on, as TradingView's 可见范围
+	// ShapeLocs are the shapes' locations over the script's own, encoded as
+	// the location plus one; zero leaves the script's.
+	ShapeLocs []int `json:",omitempty"`
+	// ShapeColors are the shapes' colors; unset, the script's.
+	ShapeColors []hexColor `json:",omitempty"`
 	// NoLabels hides its newest values on the axes, as TradingView's last
 	// value label switch does.
-	NoLabels bool    `json:",omitempty"`
-	Height   float64 `json:",omitempty"` // a pane's share of the chart's height
-	Source   string  `json:",omitempty"` // a key of sources, "" the close
-	Offset   float64 `json:",omitempty"` // bars the plots are drawn to the right
-	Toggles  bool    `json:",omitempty"` // its switches shown under its legend row: see switches
+	NoLabels bool `json:",omitempty"`
+	// NoStatusValues and NoStatusInputs hide the values and the inputs in the
+	// legend's status line, as TradingView's switches do.
+	NoStatusValues bool `json:",omitempty"`
+	NoStatusInputs bool `json:",omitempty"`
+	// Precision is the decimals of its values, encoded as the decimals plus
+	// one; zero is the kind's system preset.
+	Precision int     `json:",omitempty"`
+	Height    float64 `json:",omitempty"` // a pane's share of the chart's height
+	Source    string  `json:",omitempty"` // a key of sources, "" the close
+	Offset    float64 `json:",omitempty"` // bars the plots are drawn to the right
+	Toggles   bool    `json:",omitempty"` // its switches shown under its legend row: see switches
 	// NoScale keeps an overlay out of the price axis's auto scale, as
 	// TradingView's "No scale": the candles fill the chart, and it runs off
 	// it where it strays.
@@ -322,6 +334,52 @@ func (ind *indicator) setItemHidden(key string, off bool) {
 	ind.Hide[key] = true
 }
 
+// shapeLoc is shape j's location: the one set for it, else the script's.
+func (ind *indicator) shapeLoc(j int, sh pine.Shape) int {
+	if ind != nil && j >= 0 && j < len(ind.ShapeLocs) && ind.ShapeLocs[j] >= 1 && ind.ShapeLocs[j] <= pine.LocAbsolute+1 {
+		return ind.ShapeLocs[j] - 1
+	}
+	return sh.Location
+}
+
+// shapeColor is shape j's color: the one set for it, else the script's fixed
+// color, or unset when it changes by the bar.
+func (ind *indicator) shapeColor(j int, sh pine.Shape) mygostyle.Color {
+	var def mygostyle.Color
+	if sh.Color != 0 {
+		def = mygostyle.Hex(packedHex(sh.Color))
+	}
+	if ind != nil && j >= 0 && j < len(ind.ShapeColors) {
+		return ind.ShapeColors[j].or(def)
+	}
+	return def
+}
+
+func (ind *indicator) setShapeColor(j int, h hexColor) {
+	if len(ind.ShapeColors) <= j {
+		ind.ShapeColors = append(ind.ShapeColors, make([]hexColor, j+1-len(ind.ShapeColors))...)
+	}
+	ind.ShapeColors[j] = h
+}
+
+func (ind *indicator) setShapeLoc(j, loc int) {
+	if loc < pine.LocAboveBar || loc > pine.LocAbsolute {
+		return
+	}
+	if len(ind.ShapeLocs) <= j {
+		ind.ShapeLocs = append(ind.ShapeLocs, make([]int, j+1-len(ind.ShapeLocs))...)
+	}
+	ind.ShapeLocs[j] = loc + 1
+}
+
+// precision is the decimals its values show, -1 for the kind's system preset.
+func (ind *indicator) precision(k *indKind) int {
+	if ind != nil && ind.Precision >= 1 && ind.Precision <= 9 {
+		return ind.Precision - 1
+	}
+	return -1
+}
+
 // fit is v as the parameter can take it.
 func (pd paramDef) fit(v float64) float64 {
 	switch pd.kind {
@@ -359,6 +417,19 @@ const (
 // fix fits what a damaged or older file holds to the kind, and reports
 // whether the kind is one this program knows.
 func (ind *indicator) fix() bool {
+	if ind.Precision < 0 || ind.Precision > 9 {
+		ind.Precision = 0
+	}
+	if len(ind.ShapeLocs) > 0 {
+		for j, v := range ind.ShapeLocs {
+			if v < 0 || v > pine.LocAbsolute+1 {
+				ind.ShapeLocs[j] = 0
+			}
+		}
+		if !slices.ContainsFunc(ind.ShapeLocs, func(v int) bool { return v != 0 }) {
+			ind.ShapeLocs = nil
+		}
+	}
 	if len(ind.HideOn) > 0 {
 		var clean []string
 		for _, iv := range ind.HideOn {
@@ -470,7 +541,7 @@ func fixIndicators(list []indicator) []indicator {
 func cloneIndicator(ind indicator) indicator {
 	ind.Params, ind.Colors, ind.Downs, ind.Widths = slices.Clone(ind.Params), slices.Clone(ind.Colors), slices.Clone(ind.Downs), slices.Clone(ind.Widths)
 	ind.PlotOff, ind.Hide, ind.Styles = slices.Clone(ind.PlotOff), maps.Clone(ind.Hide), slices.Clone(ind.Styles)
-	ind.HideOn = slices.Clone(ind.HideOn)
+	ind.HideOn, ind.ShapeLocs, ind.ShapeColors = slices.Clone(ind.HideOn), slices.Clone(ind.ShapeLocs), slices.Clone(ind.ShapeColors)
 	return ind
 }
 

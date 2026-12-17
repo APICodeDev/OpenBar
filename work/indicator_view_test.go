@@ -192,7 +192,7 @@ func TestSingleIndicatorSettingsFit(t *testing.T) {
 	panel := findBounds(t, tt, "MA 设置")
 	style := findBounds(t, tt, "MA线色")
 	footer := findBounds(t, tt, "确认")
-	if !containsBounds(panel, footer) || footer.Y-style.Y > 150 {
+	if !containsBounds(panel, footer) || footer.Y-style.Y > 380 {
 		t.Fatalf("MA style %v and footer %v do not fit compactly in %v", style, footer, panel)
 	}
 }
@@ -424,9 +424,13 @@ func TestIndicatorSettingsTabs(t *testing.T) {
 	if !ma.plotHidden(kind, 0) {
 		t.Fatal("unchecking MA on 样式 did not hide the plot")
 	}
-	click(t, tt, "可见范围")
+	click(t, tt, "样式")
 	if !tt.HasText("参与价格轴自动缩放") {
-		t.Fatal("可见范围 does not show the scale switch")
+		t.Fatal("样式 does not show the scale switch")
+	}
+	click(t, tt, "可见范围")
+	if tt.HasText("参与价格轴自动缩放") {
+		t.Fatal("可见范围 still shows the scale switch")
 	}
 	if _, ok := tt.Find("MA 1小时 显示"); !ok {
 		t.Fatalf("可见范围 does not list the chart's interval; texts=%v", tt.Texts())
@@ -914,7 +918,7 @@ plot(close * 1.1, "Near")
 	a.openIndicator(far.ID)
 	tt.Frame()
 	tt.Frame()
-	click(t, tt, lang.T("可见范围"))
+	click(t, tt, lang.T("样式"))
 	click(t, tt, lang.T("参与价格轴自动缩放"))
 	click(t, tt, lang.T("确认"))
 	if !findInd(a, "pine:far").NoScale || findInd(a, "pine:near").NoScale {
@@ -1016,7 +1020,7 @@ func TestIndicatorHiddenOnIntervalCollapsesPane(t *testing.T) {
 	}
 }
 
-// 样式 switches each plot and the last value labels, live, and 取消 puts
+// 样式 switches each plot and the price scale labels, live, and 取消 puts
 // them back.
 func TestIndicatorStyleSwitches(t *testing.T) {
 	a := withIndicators("ma")
@@ -1031,9 +1035,9 @@ func TestIndicatorStyleSwitches(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	click(t, tt, "样式")
-	click(t, tt, "最后值标签")
+	click(t, tt, "价格坐标上的标签")
 	if !ma.NoLabels || len(a.newestTags(ma, kind, s, true)) != 0 {
-		t.Fatalf("最后值标签 left NoLabels %v, tags %v", ma.NoLabels, a.newestTags(ma, kind, s, true))
+		t.Fatalf("价格坐标上的标签 left NoLabels %v, tags %v", ma.NoLabels, a.newestTags(ma, kind, s, true))
 	}
 	click(t, tt, "显示 MA")
 	if !ma.plotHidden(kind, 0) {
