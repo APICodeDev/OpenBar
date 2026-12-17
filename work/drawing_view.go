@@ -849,11 +849,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 				}).Key("position-"+f.key).Style(s.Width(150), s.NoShrink(true)).ReadOnly(a.drawingLocked(d)).Label(lang.T(f.name)).Tooltip(lang.T(f.tip))
 			}
 		default:
-			widthButtons(t, k, "width", d.Width, func(w float64) {
-				a.remember("")
-				d.Width = w
-				a.save()
-			})
+			a.drawingWidth(t, k, d)
 			a.dropdown("画线线型", lineStyles, strconv.Itoa(d.Style), func(v string) {
 				a.remember("")
 				d.Style, _ = strconv.Atoi(v)
@@ -899,6 +895,33 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 		barButton(t, k, "drawing-delete", "删除画线", "删除（Delete）", trashIcon, false).OnClick(func() {
 			a.deleteSelected()
 		})
+	})
+}
+
+func (a *application) drawingWidth(t *ui.Theme, k palette, d *drawing) {
+	width := modelValue(a, func() float64 { return float64(lineWidth(d)) })
+	choice := ui.SelectBase(width)
+	choice.Trigger.Key("drawing-width").Label(lang.T("线宽")).Tooltip(lang.T("线宽")).
+		Style(s.Width(72), s.Height(28), s.NoShrink(true), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(k.hover))).
+		OnChange(func() {
+			if w := width.Peek(); w != d.Width {
+				a.remember("")
+				d.Width = w
+				a.save()
+			}
+		}).Children(func() {
+		ui.Box().Style(s.Width(20), s.Height(func() float32 { return float32(width.Get()) }), s.Radius(2), s.Background(t.Text))
+		ui.Text(func() string { return strconv.FormatFloat(width.Get(), 'f', -1, 64) + "px" }).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.SingleLine(true))
+	})
+	choice.Popup(func(panel ui.Element) {
+		panel.Style(s.Width(104), s.Padding(4, 0), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Color: s.RGBA(0, 0, 0, 0.25)}))
+		for _, w := range []float64{1, 2, 3, 4} {
+			label := strconv.FormatFloat(w, 'f', -1, 64) + "px"
+			choice.Item(w).Label(label).Style(s.Width(s.Fill), s.Height(36), s.Padding(0, 14), s.Gap(12), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(t.Text), s.Hover(s.Background(k.hover)), s.Focused(s.Background(k.hover)), s.Checked(s.Background(k.chosen))).Children(func() {
+				ui.Box().Style(s.Width(20), s.Height(float32(w)), s.Radius(2), s.Background(t.Text))
+				ui.Text(label).Style(s.FontSize(14), s.FontWeight(600), s.SingleLine(true))
+			})
+		}
 	})
 }
 
