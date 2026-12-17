@@ -2204,4 +2204,6 @@ var en = map[string]string{
 	"30秒":          "30s",
 	"%d秒":          "%ds",
 	"这个品种没有秒级 K 线": "No second bars for this market",
+	"固定范围成交量分布":    "Fixed range volume profile",
+	"盈亏比、价格区间、锚定 VWAP 和固定范围成交量分布": "Long and short positions, price range, anchored VWAP and fixed range volume profile",
 }

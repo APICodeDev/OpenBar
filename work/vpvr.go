@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/market"
@@ -250,14 +251,12 @@ func (a *application) vpvrProfile(ind *indicator, from, to int) vpvrProfile {
 	return profile
 }
 
-// drawVPVR draws every visible VPVR indicator behind the candles: the Value
-// Area band, right-aligned stacked Up/Down volume bars, VAH/VAL dashed lines,
-// and the POC horizontal line.
+// drawVPVR draws every visible VPVR indicator behind the candles, over the
+// whole plot, its bars standing on its right edge.
 func (a *application) drawVPVR(p *ui.Painter, plot ui.Rect, bars []market.Bar, from, to int, y func(float64) float32, px float32, mid, snap func(float32) float32) {
 	if from < 0 || to < from || to >= len(bars) {
 		return
 	}
-	rightEdge := plot.X + plot.W
 	for i := range a.indicators {
 		ind := &a.indicators[i]
 		if ind.Hidden || ind.Kind != "vpvr" {
@@ -268,74 +267,145 @@ func (a *application) drawVPVR(p *ui.Painter, plot ui.Rect, bars []market.Bar, f
 			continue
 		}
 		_, _, widthPct, showVA := vpvrParams(ind)
-		prof := a.vpvrProfile(ind, from, to)
-		if len(prof.Bins) == 0 || prof.MaxVol <= 0 {
-			continue
-		}
+		paintProfile(p, a.vpvrProfile(ind, from, to), plot, y, px, mid, snap, profileLook{
+			up: ind.color(k, 0), down: ind.downColor(k, 0), poc: ind.color(k, 1), va: ind.color(k, 2),
+			pocW: max(ind.width(1), float32(1.5)), vaW: ind.width(2), widthPct: widthPct, showVA: showVA, right: true,
+		})
+	}
+}
 
-		upCol := ind.color(k, 0)
-		downCol := ind.downColor(k, 0)
-		pocCol := ind.color(k, 1)
-		vaCol := ind.color(k, 2)
-		pocW := max(ind.width(1), float32(1.5))
-		vaW := ind.width(2)
+// profileLook is how paintProfile paints a volume profile: its colors and
+// widths, how wide its longest bar is in percent of its area, whether it
+// marks the Value Area, and whether its bars stand on the area's right edge
+// or its left.
+type profileLook struct {
+	up, down, poc, va mygostyle.Color
+	pocW, vaW         float32
+	widthPct          float64
+	showVA, right     bool
+	pocStyle          int // the POC line's: lineSolid, lineDashed, lineDotted
+}
 
-		if showVA {
-			yVAH, yVAL := y(prof.VAH), y(prof.VAL)
-			bandTop := max(min(yVAH, yVAL), plot.Y)
-			bandBot := min(max(yVAH, yVAL), plot.Y+plot.H)
-			if bandBot > bandTop {
-				p.Fill(ui.Rect{X: plot.X, Y: bandTop, W: plot.W, H: bandBot - bandTop}, vaCol.Alpha(0.05), 0)
-			}
-		}
-
-		maxBarW := plot.W * float32(widthPct/100)
-		for idx, bin := range prof.Bins {
-			if bin.Total <= 0 {
-				continue
-			}
-			yTop := snap(y(bin.Hi))
-			yBot := snap(y(bin.Lo))
-			if yBot < plot.Y || yTop > plot.Y+plot.H || yBot <= yTop {
-				continue
-			}
-			rawH := yBot - yTop
-			gap := float32(0)
-			if rawH > 3 {
-				gap = 1
-			}
-			barH := max(rawH-gap, px)
-
-			alpha := float32(0.45)
-			if showVA {
-				if idx >= prof.VALIdx && idx <= prof.VAHIdx {
-					alpha = 0.55
-				} else {
-					alpha = 0.22
-				}
-			}
-
-			totalW := max(maxBarW*float32(bin.Total/prof.MaxVol), px)
-			upW := totalW * float32(bin.Up/bin.Total)
-			xLeft := snap(rightEdge - totalW)
-			xMid := snap(rightEdge - upW)
-			if bin.Down > 0 && xMid > xLeft {
-				p.Fill(ui.Rect{X: xLeft, Y: yTop, W: xMid - xLeft, H: barH}, downCol.Alpha(alpha), 0)
-			}
-			if bin.Up > 0 && rightEdge > xMid {
-				p.Fill(ui.Rect{X: xMid, Y: yTop, W: rightEdge - xMid, H: barH}, upCol.Alpha(alpha), 0)
-			}
-		}
-
-		if showVA {
-			for _, lvl := range []float64{prof.VAH, prof.VAL} {
-				if yy := mid(y(lvl)); yy >= plot.Y && yy <= plot.Y+plot.H {
-					dash(p, plot.X, yy, rightEdge, yy, vaW, vaCol.Alpha(0.85), "")
-				}
-			}
-		}
-		if yPOC := mid(y(prof.POC)); yPOC >= plot.Y && yPOC <= plot.Y+plot.H {
-			p.Line(plot.X, yPOC, rightEdge, yPOC, pocW, pocCol)
+// paintProfile paints prof across area: the Value Area band, the stacked
+// Up/Down volume bars, the VAH/VAL dashed lines and the POC line.
+func paintProfile(p *ui.Painter, prof vpvrProfile, area ui.Rect, y func(float64) float32, px float32, mid, snap func(float32) float32, look profileLook) {
+	if len(prof.Bins) == 0 || prof.MaxVol <= 0 || area.W <= 0 {
+		return
+	}
+	left, right := area.X, area.X+area.W
+	if look.showVA {
+		yVAH, yVAL := y(prof.VAH), y(prof.VAL)
+		bandTop := max(min(yVAH, yVAL), area.Y)
+		bandBot := min(max(yVAH, yVAL), area.Y+area.H)
+		if bandBot > bandTop {
+			p.Fill(ui.Rect{X: left, Y: bandTop, W: area.W, H: bandBot - bandTop}, look.va.Alpha(0.05), 0)
 		}
 	}
+
+	maxBarW := area.W * float32(look.widthPct/100)
+	for idx, bin := range prof.Bins {
+		if bin.Total <= 0 {
+			continue
+		}
+		yTop := snap(y(bin.Hi))
+		yBot := snap(y(bin.Lo))
+		if yBot < area.Y || yTop > area.Y+area.H || yBot <= yTop {
+			continue
+		}
+		rawH := yBot - yTop
+		gap := float32(0)
+		if rawH > 3 {
+			gap = 1
+		}
+		barH := max(rawH-gap, px)
+
+		alpha := float32(0.45)
+		if look.showVA {
+			if idx >= prof.VALIdx && idx <= prof.VAHIdx {
+				alpha = 0.55
+			} else {
+				alpha = 0.22
+			}
+		}
+
+		totalW := max(maxBarW*float32(bin.Total/prof.MaxVol), px)
+		upW := totalW * float32(bin.Up/bin.Total)
+		// Down then Up from the edge the bars stand on: Up nearest it.
+		edge, out := right, float32(-1)
+		if !look.right {
+			edge, out = left, 1
+		}
+		xFar := snap(edge + out*totalW)
+		xMid := snap(edge + out*upW)
+		if bin.Down > 0 && xMid != xFar {
+			p.Fill(ui.Rect{X: min(xMid, xFar), Y: yTop, W: max(xMid, xFar) - min(xMid, xFar), H: barH}, look.down.Alpha(alpha), 0)
+		}
+		if bin.Up > 0 && xMid != edge {
+			p.Fill(ui.Rect{X: min(xMid, edge), Y: yTop, W: max(xMid, edge) - min(xMid, edge), H: barH}, look.up.Alpha(alpha), 0)
+		}
+	}
+
+	if look.showVA {
+		for _, lvl := range []float64{prof.VAH, prof.VAL} {
+			if yy := mid(y(lvl)); yy >= area.Y && yy <= area.Y+area.H {
+				dash(p, left, yy, right, yy, look.vaW, look.va.Alpha(0.85), "")
+			}
+		}
+	}
+	if yPOC := mid(y(prof.POC)); yPOC >= area.Y && yPOC <= area.Y+area.H {
+		if look.pocStyle == lineSolid {
+			p.Line(left, yPOC, right, yPOC, look.pocW, look.poc)
+		} else {
+			strokeLine(p, left, yPOC, right, yPOC, look.pocW, look.poc, look.pocStyle)
+		}
+	}
+}
+
+// A fixed range volume profile is a drawing (#114): VPVR's profile of the
+// bars between its two points' times, its bars standing on the range's
+// left edge, its POC in the drawing's color and line.
+const (
+	frvpRows      = 24
+	frvpValueArea = 70
+	frvpWidth     = 30
+)
+
+// fixedRange is the profile of the bars d's two points span on m, and the
+// box it takes in the plot: from the first bar's left to the last one's
+// right, from their highest high down to their lowest low.
+func fixedRange(m mapper, d *drawing) (vpvrProfile, ui.Rect, bool) {
+	if len(d.Pts) < 2 || len(m.bars) == 0 {
+		return vpvrProfile{}, ui.Rect{}, false
+	}
+	t0, t1 := min(d.Pts[0].T, d.Pts[1].T), max(d.Pts[0].T, d.Pts[1].T)
+	i0 := max(int(math.Ceil(m.idx(t0)-1e-9)), 0)
+	i1 := min(int(math.Floor(m.idx(t1)+1e-9)), len(m.bars)-1)
+	if i1 < i0 {
+		return vpvrProfile{}, ui.Rect{}, false
+	}
+	prof := computeVPVR(m.bars[i0:i1+1], frvpRows, frvpValueArea)
+	if len(prof.Bins) == 0 {
+		return vpvrProfile{}, ui.Rect{}, false
+	}
+	half := m.v.spacing / 2
+	x0, x1 := m.x(m.bars[i0].T)-half, m.x(m.bars[i1].T)+half
+	top, bottom := m.y(prof.Bins[len(prof.Bins)-1].Hi), m.y(prof.Bins[0].Lo)
+	return prof, ui.Rect{X: x0, Y: min(top, bottom), W: x1 - x0, H: max(top, bottom) - min(top, bottom)}, true
+}
+
+// drawFixedRange paints d's profile over its range of bars.
+func drawFixedRange(p *ui.Painter, plot ui.Rect, m mapper, k palette, d *drawing) {
+	prof, box, ok := fixedRange(m, d)
+	if !ok {
+		return
+	}
+	s := p.Scale()
+	area := ui.Rect{X: plot.X + box.X, Y: plot.Y, W: box.W, H: plot.H}
+	y := func(price float64) float32 { return plot.Y + m.y(price) }
+	mid := func(v float32) float32 { return midPixel(v, s) }
+	snap := func(v float32) float32 { return float32(math.Round(float64(v*s))) / s }
+	paintProfile(p, prof, area, y, 1/s, mid, snap, profileLook{
+		up: mygostyle.Hex(barUp), down: mygostyle.Hex(barDown), poc: drawColor(d, k), va: mygostyle.Hex("#2962ff"),
+		pocW: lineWidth(d), vaW: 1, widthPct: frvpWidth, showVA: true, pocStyle: d.Style,
+	})
 }

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
@@ -375,4 +376,57 @@ func TestVPVRUIEndToEnd(t *testing.T) {
 		}
 	}
 	a.closeIndicator(false)
+}
+
+// TestFixedRangeVolumeProfile draws 固定范围成交量分布 from the tools'
+// column over a stretch of bars (#114): it keeps the two bars' times, its POC
+// is VPVR's over those bars alone, drawn in orange across the stretch and
+// not past it, and a click on the profile selects it.
+func TestFixedRangeVolumeProfile(t *testing.T) {
+	a, tt := drawApp(t)
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.view.spacing = 10
+	tt.Frame()
+	tt.Frame()
+	m := a.mapper()
+	n := len(m.bars)
+	i0, i1 := n-60, n-20
+	x0, x1 := m.v.x(i0, m.w, n), m.v.x(i1, m.w, n)
+
+	clickTool(t, tt, "固定范围成交量分布")
+	clickPlot(tt, a, x0, 200)
+	clickPlot(tt, a, x1, 260)
+	ds := drawings(a)
+	if len(ds) != 1 || ds[0].Kind != "vprange" || ds[0].Pts[0].T != m.bars[i0].T || ds[0].Pts[1].T != m.bars[i1].T {
+		t.Fatalf("drawn: %+v", ds)
+	}
+	want := computeVPVR(m.bars[i0:i1+1], 24, 70)
+
+	// Off it, a click clears the selection; on it, selects it again.
+	clickPlot(tt, a, x1+80, 300)
+	if a.sel != 0 {
+		t.Fatalf("a click off the profile left %d selected", a.sel)
+	}
+	img := tt.Image()
+	yPOC := m.y(want.POC)
+	orange := func(x float32) bool {
+		wx, wy := win(a, x, yPOC)
+		for dy := -1; dy <= 1; dy++ {
+			if near8(img.RGBAAt(int(wx), int(wy)+dy), mygostyle.Color(hx("#ff9800")), 40) {
+				return true
+			}
+		}
+		return false
+	}
+	if !orange((x0+x1)/2) || !orange(x1-4) {
+		t.Fatalf("no POC at %v across the range", want.POC)
+	}
+	if orange(x1 + 40) {
+		t.Fatal("the POC runs on past the range")
+	}
+	clickPlot(tt, a, (x0+x1)/2, yPOC)
+	if a.sel != ds[0].ID {
+		t.Fatalf("a click on the profile selects %d, want %d", a.sel, ds[0].ID)
+	}
+	shot(t, tt, "frvp")
 }

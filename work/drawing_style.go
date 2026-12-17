@@ -280,6 +280,8 @@ func builtinDrawing(kind string) drawing {
 		d.Text = lang.T("文字")
 	case "long", "short":
 		d.Width = 1
+	case "vprange":
+		d.Color = hx("#ff9800")
 	}
 	return d
 }
