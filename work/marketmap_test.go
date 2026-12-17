@@ -2,11 +2,16 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
@@ -14,11 +19,11 @@ import (
 )
 
 var mktUS = []market.Stock{
-	{ID: "US:AAPL", Code: "AAPL", Name: "苹果", Sector: "信息技术", Last: 250, Change: -1.18, Cap: 3.7e12, Amount: 5e10, Turnover: 0.8, PE: 33, PB: 50, YTD: 12},
-	{ID: "US:NVDA", Code: "NVDA", Name: "英伟达", Sector: "信息技术", Last: 180, Change: 2.4, Cap: 4.4e12, Amount: 3e10, Turnover: 1.2, PE: 45, PB: 40, YTD: 30},
-	{ID: "US:MSFT", Code: "MSFT", Name: "微软", Sector: "信息技术", Last: 420, Change: 0.6, Cap: 3.1e12, Amount: 2e10, Turnover: 0.5, PE: 31, PB: 11, YTD: 8},
-	{ID: "US:JPM", Code: "JPM", Name: "摩根大通", Sector: "金融", Last: 300, Change: -0.44, Cap: 8e11, Amount: 5e9, Turnover: 0.6, PE: 13, PB: 2.2, YTD: 15},
-	{ID: "US:XOM", Code: "XOM", Name: "埃克森美孚", Sector: "能源", Last: 110, Change: 3.6, Cap: 4.8e11, Amount: 4e9, Turnover: 0.9, PE: 14, PB: 1.9, YTD: 5},
+	{ID: "US:AAPL", Code: "AAPL", Name: "Apple Inc.", Logo: "apple", Sector: "Electronic Technology", Last: 250, Change: -1.18, Cap: 3.7e12, Amount: 5e10, Turnover: 0.8, PE: 33, PB: 50, YTD: 12},
+	{ID: "US:NVDA", Code: "NVDA", Name: "NVIDIA Corporation", Logo: "nvidia", Sector: "Electronic Technology", Last: 180, Change: 2.4, Cap: 4.4e12, Amount: 3e10, Turnover: 1.2, PE: 45, PB: 40, YTD: 30},
+	{ID: "US:MSFT", Code: "MSFT", Name: "Microsoft Corporation", Logo: "microsoft", Sector: "Electronic Technology", Last: 420, Change: 0.6, Cap: 3.1e12, Amount: 2e10, Turnover: 0.5, PE: 31, PB: 11, YTD: 8},
+	{ID: "US:JPM", Code: "JPM", Name: "JPMorgan Chase & Co.", Sector: "Finance", Last: 300, Change: -0.44, Cap: 8e11, Amount: 5e9, Turnover: 0.6, PE: 13, PB: 2.2, YTD: 15},
+	{ID: "US:XOM", Code: "XOM", Name: "Exxon Mobil Corporation", Sector: "Energy Minerals", Last: 110, Change: 3.6, Cap: 4.8e11, Amount: 4e9, Turnover: 0.9, PE: 14, PB: 1.9, YTD: 5},
 	{ID: "US:LCID", Code: "LCID", Name: "Lucid", Sector: "", Last: 2.5, Change: -4.2, Cap: 7e9, Amount: 9e8, Turnover: 12, PE: -2, PB: 1.1, YTD: -40},
 }
 
@@ -89,13 +94,13 @@ func TestMarketMap(t *testing.T) {
 	shot(t, tt, "market-map-dark")
 
 	// A sector's name shows it alone, until 全部板块.
-	x, y := mktPoint(t, tt, a, "", "信息技术")
+	x, y := mktPoint(t, tt, a, "", "Electronic Technology")
 	tt.ClickAt(testPoint(x, y))
 	tt.Frame()
-	if a.mkt.Sector != "信息技术" || len(a.mktShown()) != 3 {
-		t.Fatalf("clicking 信息技术 shows %q, %d stocks", a.mkt.Sector, len(a.mktShown()))
+	if a.mkt.Sector != "Electronic Technology" || len(a.mktShown()) != 3 {
+		t.Fatalf("clicking 电子科技 shows %q, %d stocks", a.mkt.Sector, len(a.mktShown()))
 	}
-	click(t, tt, "← 全部板块（当前：信息技术）")
+	click(t, tt, "← 全部板块（当前：电子科技）")
 	if a.mkt.Sector != "" {
 		t.Fatalf("全部板块 left %q", a.mkt.Sector)
 	}
@@ -119,7 +124,7 @@ func TestMarketMap(t *testing.T) {
 
 	// The table sorts by a column, and a row opens its stock.
 	click(t, tt, "列表")
-	if !a.set.Market.List || !tt.HasText("NVDA") || !tt.HasText(lang.T("信息技术")) {
+	if !a.set.Market.List || !tt.HasText("NVDA") || !tt.HasText("电子科技") {
 		t.Fatalf("list view %v: %v", a.set.Market.List, tt.Texts())
 	}
 	shot(t, tt, "market-map-list")
@@ -131,8 +136,8 @@ func TestMarketMap(t *testing.T) {
 	if got := a.mktShown(); got[0].ID != "US:LCID" {
 		t.Errorf("涨跌 again starts at %v, want LCID", got[0].ID)
 	}
-	if !tt.HasText("埃克森美孚") {
-		t.Errorf("a US stock's Chinese name is not by its ticker: %v", tt.Texts())
+	if !tt.HasText("Exxon Mobil Corporation") {
+		t.Errorf("a US stock's name is not by its ticker: %v", tt.Texts())
 	}
 	click(t, tt, "XOM")
 	if a.mkt.Open || a.symbol != "US:XOM" {
@@ -150,8 +155,8 @@ func TestMarketMap(t *testing.T) {
 		t.Fatalf("NVDA's tile: open %v, chart on %q", a.mkt.Open, a.symbol)
 	}
 
-	// Coins have no ratios or market cap: those choices go, and the
-	// stablecoins stay off.
+	// Coins have no ratios: those choices go. TradingView not answering,
+	// they are Binance's by turnover, the stablecoins left off.
 	click(t, tt, "工具")
 	click(t, tt, "市场热力图")
 	click(t, tt, "加密货币")
@@ -162,7 +167,7 @@ func TestMarketMap(t *testing.T) {
 	if got := a.mktShown(); len(got) != 2 || got[0].ID != "BTCUSDT" || got[1].ID != "ETHUSDT" {
 		t.Errorf("coins %+v, want BTC and ETH by turnover", got)
 	}
-	for _, gone := range []string{"按市值", "市盈率：亏损", "换手率：不限"} {
+	for _, gone := range []string{"市盈率：亏损", "换手率：不限"} {
 		if tt.HasText(gone) {
 			t.Errorf("coins still offer %q", gone)
 		}
@@ -190,7 +195,7 @@ func TestMarketMapEnglish(t *testing.T) {
 	a.setMarketPrefs(func(p *mktPrefs) { p.List = true })
 	tt.Frame()
 	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), "|"), "Information Technology") {
+	if !strings.Contains(strings.Join(tt.Texts(), "|"), "Electronic Technology") {
 		t.Errorf("no sector in %v", tt.Texts())
 	}
 	check("list")
@@ -218,5 +223,78 @@ func TestMarketMapKeepsLastData(t *testing.T) {
 	click(t, tt, "刷新")
 	if tt.HasText("没刷新上") || !tt.HasText("6 只") {
 		t.Errorf("answered again: %v", tt.Texts())
+	}
+}
+
+// The tiles take TradingView's seven colors, the move rounded to a whole
+// percent; red and green change places where up is red.
+func TestMarketMapColors(t *testing.T) {
+	k := themePalette(true)
+	for _, c := range []struct {
+		change float64
+		want   string
+	}{{-5, "#f23645"}, {-1.86, "#b22833"}, {-1.18, "#801922"}, {-0.44, "#303030"}, {0.49, "#303030"}, {1.06, "#1a3326"}, {2.84, "#089950"}, {5, "#089950"}} {
+		if got := mktColor(c.change, k); got != mygostyle.Hex(c.want) {
+			t.Errorf("%v%%: %+v, want %s", c.change, got, c.want)
+		}
+	}
+	k.up, k.down = k.down, k.up
+	if got := mktColor(3, k); got != mygostyle.Hex("#f23645") {
+		t.Errorf("up 3%% where up is red: %+v", got)
+	}
+}
+
+// When TradingView does not answer, a board comes from Eastmoney.
+func TestMarketMapFallsBackToEastmoney(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":{"total":1,"diff":[{"f3":1,"f12":"AAPL","f13":105,"f14":"苹果","f20":3e12,"f100":"信息技术"}]}}`)
+	}))
+	defer srv.Close()
+	a := testApp()
+	a.east = market.Eastmoney{HTTP: srv.Client(), Push: srv.URL}
+	got, err := a.fetchBoard(context.Background(), "")
+	if err != nil || len(got) != 1 || got[0].ID != "US:AAPL" {
+		t.Fatalf("%+v %v, want Eastmoney's AAPL", got, err)
+	}
+}
+
+// A logo that comes after the map is drawn shows without the pointer
+// moving: here a magenta disc, kept on disk, on Apple's tile.
+func TestMarketMapLogoArrives(t *testing.T) {
+	a, _ := marketMapApp(t)
+	a.icons.dir = t.TempDir()
+	writeFile(filepath.Join(a.icons.dir, "tv-logos", "apple.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><rect width="56" height="56" fill="#ff00ff"/></svg>`))
+	a.mkt.snaps = map[string]mktSnap{"": {At: time.Now(), Rows: slices.Clone(mktUS)}} // shown without asking
+	var later []func()
+	a.spawn = func(fn func()) { later = append(later, fn) } // the logo comes after the map is drawn
+	a.post = func(fn func()) { fn() }                       // and publishes nothing: the map repaints itself
+	tt := newTester(a, true)
+	a.openMarketMap()
+	tt.Frame()
+	a.setMarketPrefs(func(p *mktPrefs) { p.Board = "cn" }) // the map is built again, as each board, load and filter builds it
+	tt.Frame()
+	a.setMarketPrefs(func(p *mktPrefs) { p.Board = "" })
+	tt.Frame()
+	tt.Frame()
+	if len(later) == 0 {
+		t.Fatal("the logo was not asked for")
+	}
+	for _, fn := range later {
+		fn()
+	}
+	tt.Frame()
+	tt.Frame()
+	x, y := mktPoint(t, tt, a, "US:AAPL", "")
+	box, _ := tt.Find("热力图区域")
+	tile := a.mkt.tiles[slices.IndexFunc(a.mkt.tiles, func(tl mktTile) bool { return a.mkt.shown[tl.i].ID == "US:AAPL" })]
+	img := tt.Image()
+	sx := float32(img.Bounds().Dx()) / 1320
+	found := false
+	for py := box.Y + tile.r.Y; py < y && !found; py++ {
+		c := img.RGBAAt(int(x*sx), int(py*sx))
+		found = c.R > 200 && c.G < 60 && c.B > 200
+	}
+	if !found {
+		t.Errorf("Apple's logo is not on its tile")
 	}
 }

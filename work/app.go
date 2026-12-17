@@ -46,6 +46,7 @@ type application struct {
 	chartContext *ui.Context
 	bin          market.Binance
 	yahoo        market.Yahoo     // CME futures and US stocks
+	tv           market.TVScan    // the market map's boards and logos
 	east         market.Eastmoney // the search by Chinese names
 	oanda        market.Oanda     // OANDA's account: forex, metals and CFDs
 	bq           market.Biquote   // biquote.io: forex, metals and CFDs, and coins
@@ -338,7 +339,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	tq := &market.TqSdk{HTTP: bin.HTTP}
 	tq.SetLogin(set.TqUser, set.TqPass)
 	a := &application{
-		bin: bin, yahoo: market.NewYahoo(bin.HTTP), east: market.Eastmoney{HTTP: bin.HTTP},
+		bin: bin, yahoo: market.NewYahoo(bin.HTTP), east: market.Eastmoney{HTTP: bin.HTTP}, tv: market.TVScan{HTTP: bin.HTTP},
 		oanda: market.Oanda{HTTP: bin.HTTP, Token: set.Oanda.Token, Account: set.Oanda.Account, Live: set.Oanda.Live},
 		bq:    market.Biquote{HTTP: bin.HTTP},
 		tq:    tq, post: post, file: file, set: set,

@@ -11,10 +11,12 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -54,8 +56,15 @@ type mktState struct {
 	tiles  []mktTile
 	groups []mktGroup
 	shown  []market.Stock
-	snaps  map[string]mktSnap                                              // by board
-	fetch  func(ctx context.Context, board string) ([]market.Stock, error) // nil for the real feeds; the tests'
+	snaps  map[string]mktSnap // by board
+	// logos are TradingView's by logoid, nil for one that failed; the
+	// ones fetching are logoBusy, logoSlots at a time. repaint draws the
+	// map again as one comes.
+	logos     map[string]*ui.SVG
+	logoBusy  map[string]bool
+	logoSlots chan struct{}
+	repaint   func()
+	fetch     func(ctx context.Context, board string) ([]market.Stock, error) // nil for the real feeds; the tests'
 }
 
 // mktSnap is a board as it last came. It is kept on disk too, so that the
@@ -123,7 +132,7 @@ type mktCol struct {
 var mktCols = []mktCol{
 	{"last", "最新价", 84, false, func(s market.Stock) float64 { return s.Last }, func(s market.Stock) string { return stockPrice(s) }},
 	{"change", "涨跌", 76, false, func(s market.Stock) float64 { return s.Change }, func(s market.Stock) string { return signedPct(s.Change) }},
-	{"", "市值", 92, true, func(s market.Stock) float64 { return s.Cap }, func(s market.Stock) string { return formatMoney(s.Cap) }},
+	{"", "市值", 92, false, func(s market.Stock) float64 { return s.Cap }, func(s market.Stock) string { return formatMoney(s.Cap) }},
 	{"amount", "成交额", 92, false, func(s market.Stock) float64 { return s.Amount }, func(s market.Stock) string { return formatMoney(s.Amount) }},
 	{"turn", "换手率", 72, true, func(s market.Stock) float64 { return s.Turnover }, func(s market.Stock) string { return strconv.FormatFloat(s.Turnover, 'f', 2, 64) + "%" }},
 	{"pe", "市盈率", 72, true, func(s market.Stock) float64 { return s.PE }, func(s market.Stock) string { return ratio(s.PE) }},
@@ -172,9 +181,10 @@ func formatMoney(v float64) string {
 
 func (p mktPrefs) crypto() bool { return p.Board == "crypto" }
 
-// weight is how large a stock is drawn.
+// weight is how large a stock is drawn: by its turnover where it has no
+// market cap, as Binance's coins.
 func (p mktPrefs) weight(s market.Stock) float64 {
-	if p.Size == "amount" || p.crypto() {
+	if p.Size == "amount" || s.Cap == 0 {
 		return s.Amount
 	}
 	return s.Cap
@@ -206,8 +216,8 @@ func (a *application) mktShown() []market.Stock {
 		}
 	}
 	i := max(0, slices.IndexFunc(mktCols, func(c mktCol) bool { return c.key == p.SortCol }))
-	if mktCols[i].stocks && p.crypto() { // a coin has no market cap or ratios: its turnover instead
-		i = slices.IndexFunc(mktCols, func(c mktCol) bool { return c.key == "amount" })
+	if mktCols[i].stocks && p.crypto() { // a coin has no ratios: its market cap instead
+		i = slices.IndexFunc(mktCols, func(c mktCol) bool { return c.key == "" })
 	}
 	// A ratio Eastmoney has none for is 0, and sorts last.
 	val, missing := mktCols[i].val, p.SortCol == "pe" || p.SortCol == "pb"
@@ -236,7 +246,7 @@ func (a *application) openMarketMap() {
 
 func (a *application) closeMarketMap() {
 	defer a.publishUI()
-	a.mkt.Open = false
+	a.mkt.Open, a.mkt.repaint = false, nil
 	a.stopMarketMap()
 }
 
@@ -315,24 +325,45 @@ func (a *application) runMarketMap(force bool) {
 	})
 }
 
+// fetchBoard asks TradingView for a board, which gives the sectors and
+// logos its heatmap has, and Eastmoney, or Binance for the coins, when it
+// does not answer.
 func (a *application) fetchBoard(ctx context.Context, board string) ([]market.Stock, error) {
 	i := max(0, slices.IndexFunc(mktBoards, func(b mktBoard) bool { return b.key == board }))
-	if board == "crypto" {
-		all, err := a.allFetch(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return cryptoStocks(all, mktBoards[i].n), nil
-	}
+	n := mktBoards[i].n
 	b := market.BoardUS
 	if board != "" {
 		b = market.Board(board)
 	}
-	return a.east.Snapshot(ctx, b, mktBoards[i].n)
+	if b == market.BoardCrypto {
+		// A coin's tile opens Binance's chart of it: TradingView's coins
+		// Binance does not trade (LEO, WhiteBIT's) are left out.
+		coins, tvErr := a.tv.Snapshot(ctx, b, 3*n)
+		all, err := a.allFetch(ctx)
+		switch {
+		case tvErr == nil && err == nil:
+			traded := map[string]bool{}
+			for _, t := range all {
+				traded[t.Symbol] = t.QuoteVolume > 0
+			}
+			coins = slices.DeleteFunc(coins, func(s market.Stock) bool { return !traded[s.ID] })
+			return coins[:min(n, len(coins))], nil
+		case tvErr == nil:
+			return coins[:min(n, len(coins))], nil
+		case err == nil:
+			return cryptoStocks(all, n), nil
+		}
+		return nil, err
+	}
+	stocks, tvErr := a.tv.Snapshot(ctx, b, n)
+	if tvErr == nil {
+		return stocks, nil
+	}
+	return a.east.Snapshot(ctx, b, n)
 }
 
 // cryptoStocks are the n Binance coins most traded against USDT, the
-// stablecoins left out: they do not move.
+// stablecoins left out, for when TradingView does not answer.
 func cryptoStocks(all []market.Ticker, n int) []market.Stock {
 	var out []market.Stock
 	for _, t := range all {
@@ -346,50 +377,111 @@ func cryptoStocks(all []market.Ticker, n int) []market.Stock {
 	return out[:min(n, len(out))]
 }
 
-// mktColor is a tile's color: grey unmoved, as deep as up or down as the
-// move nears 3%.
-func mktColor(change float64, k palette) (fill, ink mygostyle.Color) {
-	grey := k.muted.Mix(k.bg, 0.55)
-	t := float32(min(math.Abs(change)/3, 1))
-	switch {
-	case change > 0:
-		fill = grey.Mix(k.up, 0.25+0.75*t)
-	case change < 0:
-		fill = grey.Mix(k.down, 0.25+0.75*t)
-	default:
-		fill = grey
-	}
-	return fill, mygostyle.RGB(255, 255, 255)
+// mktRamp are TradingView's heatmap colors, from down 3% and more to up 3%
+// and more (measured off its page, 2026-12-17).
+var mktRamp = [7]mygostyle.Color{
+	mygostyle.Hex("#f23645"), mygostyle.Hex("#b22833"), mygostyle.Hex("#801922"), mygostyle.Hex("#303030"),
+	mygostyle.Hex("#1a3326"), mygostyle.Hex("#056636"), mygostyle.Hex("#089950"),
 }
 
-// sectorName is a sector as shown: GICS's eleven have English, Shenwan's
-// industries are shown as Eastmoney names them.
+// mktColor is a tile's color as TradingView's: the move rounded to a whole
+// percent, red down and green up, the other way round where the chart's
+// up is red (红涨绿跌).
+func mktColor(change float64, k palette) mygostyle.Color {
+	i := int(math.Round(min(max(change, -3), 3))) + 3
+	if k.up.R > k.up.G {
+		i = 6 - i
+	}
+	return mktRamp[i]
+}
+
+// sectorName is a sector as shown: TradingView's in the language shown,
+// Eastmoney's GICS ones too, Shenwan's industries as Eastmoney names them.
 func sectorName(s string) string {
 	if s == "" {
 		return lang.T("其他")
 	}
+	if zh, ok := market.TVSectors[s]; ok && !lang.English() {
+		return zh
+	}
 	return lang.T(s)
 }
 
-// tileName is what a tile says: a US stock or a coin its ticker, a Chinese
-// or Hong Kong one its name, the code meaning nothing to most.
+// tileName is what a tile says, as on TradingView's: its ticker, an A
+// share's name, its code meaning nothing to most.
 func (p mktPrefs) tileName(s market.Stock) string {
-	if p.Board == "" || p.crypto() {
-		return s.Code
+	if p.Board == "cn" {
+		return s.Name
 	}
-	return s.Name
+	return s.Code
 }
+
+// mktLogo is the logo of TradingView's logoid id, kept on disk once
+// fetched; nil while it comes, and for none.
+func (a *application) mktLogo(id string) *ui.SVG {
+	m := &a.mkt
+	if id == "" {
+		return nil
+	}
+	if s, ok := m.logos[id]; ok || m.logoBusy[id] {
+		return s
+	}
+	if m.logos == nil {
+		m.logos, m.logoBusy, m.logoSlots = map[string]*ui.SVG{}, map[string]bool{}, make(chan struct{}, 6)
+	}
+	m.logoBusy[id] = true
+	file := ""
+	if a.icons.dir != "" {
+		file = filepath.Join(a.icons.dir, "tv-logos", strings.ReplaceAll(id, "/", "_")+".svg")
+	}
+	tv, slots := a.tv, m.logoSlots
+	a.spawn(func() {
+		slots <- struct{}{}
+		data, err := os.ReadFile(file)
+		svg, perr := ui.ParseSVG(data)
+		if err != nil || perr != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			data, err = tv.Logo(ctx, id)
+			cancel()
+			if err == nil {
+				if svg, err = ui.ParseSVG(data); err == nil && file != "" {
+					writeFile(file, data)
+				}
+			}
+		}
+		<-slots
+		a.post(func() {
+			delete(m.logoBusy, id)
+			m.logos[id] = svg // nil when it failed: the tile keeps its words alone this run
+			if svg != nil && m.repaint != nil {
+				m.repaint()
+			}
+		})
+	})
+	return nil
+}
+
+// mktLegend is the strip under the map that keys its colors.
+const mktLegend = 26
+
+func mktDark(k palette) bool { return int(k.bg.R)+int(k.bg.G)+int(k.bg.B) < 3*128 }
 
 func (a *application) drawMarketMap(p *ui.Painter, r ui.Rect, k palette) {
 	m := &a.mkt
 	prefs := a.set.Market
 	m.shown = a.mktShown()
-	m.groups, m.tiles = layoutMarketMap(m.shown, prefs.weight, ui.Rect{W: r.W, H: r.H})
+	m.groups, m.tiles = layoutMarketMap(m.shown, prefs.weight, ui.Rect{W: r.W, H: r.H - mktLegend})
+	// As TradingView's: black between the tiles, or white in the light.
+	page, head := mygostyle.RGB(0, 0, 0), mygostyle.RGB(255, 255, 255)
+	if !mktDark(k) {
+		page, head = mygostyle.RGB(255, 255, 255), k.text
+	}
+	p.Fill(r, page, 0)
 	hover := -1
 	for _, g := range m.groups {
 		if g.head > 0 {
 			p.Clip(ui.Rect{X: r.X + g.r.X, Y: r.Y + g.r.Y, W: g.r.W, H: g.head}, 0, func() {
-				p.RichText(r.X+g.r.X+4, r.Y+g.r.Y+2, 0, span(sectorName(g.name)+" ›", 11.5, k.text, 600))
+				p.RichText(r.X+g.r.X+2, r.Y+g.r.Y+2, 0, span(sectorName(g.name)+" ›", 11.5, head, 600))
 			})
 		}
 	}
@@ -399,54 +491,77 @@ func (a *application) drawMarketMap(p *ui.Painter, r ui.Rect, k palette) {
 		if tr.W <= 0 || tr.H <= 0 {
 			continue
 		}
-		fill, ink := mktColor(s.Change, k)
-		p.Fill(tr, fill, 0)
+		p.Fill(tr, mktColor(s.Change, k), 0)
 		if m.over && t.r.Contains(m.at) {
 			hover = t.i
-			p.Border(tr, k.text, 1.5, 0)
+			p.Border(tr, mygostyle.RGB(255, 255, 255), 1.5, 0)
 		}
-		if tr.W < 30 || tr.H < 22 {
-			continue
-		}
-		name, pct := prefs.tileName(s), signedPct(s.Change)
-		// The text is as large as the tile's height lets it, then as its
-		// width does, measured: a Chinese name is twice as wide as its
-		// characters count. Too small to read, the tile goes unnamed. Sizes
-		// are whole: span keeps a style for each, and a few hundred tiles
-		// of fractional ones would wear its cache out every frame.
-		showPct := tr.H >= 34
-		widest := func(size float64) (nameSp, pctSp ui.Span, w float32) {
-			nameSp, pctSp = span(name, float32(size), ink, 600), span(pct, float32(math.Round(size*0.86)), ink, 400)
-			w, _ = paintTextSize(p, 0, nameSp)
-			if pw, _ := paintTextSize(p, 0, pctSp); showPct {
-				w = max(w, pw)
-			}
-			return nameSp, pctSp, w
-		}
-		size := math.Round(min(float64(tr.H)/3.2, 30))
-		nameSp, pctSp, w := widest(size)
-		if room := tr.W - 6; w > room {
-			size = math.Floor(size * float64(room/w))
-			nameSp, pctSp, _ = widest(size)
-		}
-		if size < 9 {
-			continue
-		}
-		nameW, nameH := paintTextSize(p, 0, nameSp)
-		pctW, pctH := paintTextSize(p, 0, pctSp)
-		if !showPct {
-			pctH = 0
-		}
-		p.Clip(tr, 0, func() {
-			top := tr.Y + (tr.H-nameH-pctH)/2
-			p.RichText(tr.X+(tr.W-nameW)/2, top, 0, nameSp)
-			if pctH > 0 {
-				p.RichText(tr.X+(tr.W-pctW)/2, top+nameH, 0, pctSp)
-			}
-		})
+		p.Clip(tr, 0, func() { drawMarketTile(p, tr, prefs.tileName(s), signedPct(s.Change), a.mktLogo(s.Logo)) })
 	}
+	drawMarketLegend(p, ui.Rect{X: r.X, Y: r.Y + r.H - mktLegend, W: r.W, H: mktLegend}, k)
 	if hover >= 0 {
 		a.drawMarketTip(p, r, k, m.shown[hover])
+	}
+}
+
+// drawMarketTile writes a tile as TradingView does: its logo over its name
+// and its move, all as large as the tile lets them be, or the logo alone
+// where the words do not fit. Sizes are whole: span keeps a style for
+// each, and a few hundred tiles of fractional ones would wear its cache
+// out every frame.
+func drawMarketTile(p *ui.Painter, tr ui.Rect, name, pct string, logo *ui.SVG) {
+	white := mygostyle.RGB(255, 255, 255)
+	side := float64(min(tr.W, tr.H))
+	size := math.Round(min(max(side*0.13+3, 9), 18))
+	nameSp, pctSp := span(name, float32(size), white, 600), span(pct, float32(size), white, 500)
+	nameW, nameH := paintTextSize(p, 0, nameSp)
+	pctW, pctH := paintTextSize(p, 0, pctSp)
+	if tr.H < nameH+pctH+4 {
+		pctW, pctH = 0, 0
+	}
+	fits := max(nameW, pctW) <= tr.W-4 && nameH+pctH <= tr.H-2
+	l := float32(math.Round(min(side*0.38, 56)))
+	if logo == nil || nameH+pctH+l+4 > tr.H-4 {
+		l = 0
+	}
+	if !fits {
+		if logo != nil && side >= 14 {
+			l = float32(math.Round(min(side*0.6, 24)))
+			disc := ui.Rect{X: tr.X + (tr.W-l)/2, Y: tr.Y + (tr.H-l)/2, W: l, H: l}
+			p.Clip(disc, l/2, func() { p.Image(logo, disc, ui.Cover) })
+		}
+		return
+	}
+	gap := float32(0)
+	if l > 0 {
+		gap = 4
+	}
+	top := tr.Y + (tr.H-nameH-pctH-l-gap)/2
+	if l > 0 {
+		disc := ui.Rect{X: tr.X + (tr.W-l)/2, Y: top, W: l, H: l}
+		p.Clip(disc, l/2, func() { p.Image(logo, disc, ui.Cover) })
+		top += l + 4
+	}
+	p.RichText(tr.X+(tr.W-nameW)/2, top, 0, nameSp)
+	if pctH > 0 {
+		p.RichText(tr.X+(tr.W-pctW)/2, top+nameH, 0, pctSp)
+	}
+}
+
+// drawMarketLegend is TradingView's key of the colors: seven steps of a
+// percent, under the map on its left.
+func drawMarketLegend(p *ui.Painter, r ui.Rect, k palette) {
+	const step = 44
+	for i := range mktRamp {
+		pct := i - 3
+		if k.up.R > k.up.G {
+			pct = 3 - i
+		}
+		x := r.X + 2 + float32(i)*step
+		label := strconv.Itoa(pct) + "%"
+		lw, _ := paintTextSize(p, 0, span(label, 10, k.muted, 500))
+		p.RichText(x+(step-lw)/2, r.Y+5, 0, span(label, 10, k.muted, 500))
+		p.Fill(ui.Rect{X: x, Y: r.Y + r.H - 6, W: step - 2, H: 4}, mktRamp[i], 0)
 	}
 }
 
@@ -555,10 +670,12 @@ func (a *application) marketMapDialog(t *ui.Theme, k palette) {
 			ui.DynamicOn(st.Get, func(state) {
 				a.marketMapControls(t, k)
 				if a.set.Market.List {
+					a.mkt.repaint = nil
 					a.marketTable(t, k)
 					return
 				}
 				box := ui.Box().Key("mkt-map").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Margin(0, 16, 16, 16), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("热力图区域"))
+				a.mkt.repaint = box.Repaint // as each logo comes
 				box.OnHover(func(in bool) { a.mkt.over = in; box.Repaint() }).
 					OnPointerMove(func(x, y float32) { a.mkt.at = ui.Point{X: x, Y: y}; box.Repaint() }).
 					OnClick(a.clickMarketMap).
@@ -594,8 +711,8 @@ func mktPill(t *ui.Theme, k palette, key, text, label string, chosen bool, do fu
 	b := ui.ButtonBase().Key(key).Style(mygostyle.Height(26), mygostyle.Padding(0, 9), mygostyle.Align(mygostyle.Center), mygostyle.Radius(6), mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.BorderWidth(1)).Label(label)
 	ink := t.TextMuted
 	if chosen {
-		b.Style(mygostyle.Background(k.chosen), mygostyle.BorderColor(k.accent.Alpha(0.6)))
-		ink = k.accent
+		b.Style(mygostyle.Background(k.chip), mygostyle.BorderColor(k.chip))
+		ink = t.Text
 	} else {
 		b.Style(mygostyle.Background(k.field), mygostyle.BorderColor(k.line))
 		b.Group().Style(mygostyle.Hover(mygostyle.Background(k.hover)))
@@ -623,14 +740,12 @@ func (a *application) marketMapControls(t *ui.Theme, k palette) {
 			})
 		}
 		mktGap(12)
-		if !p.crypto() {
-			for _, z := range []struct{ key, label string }{{"", "按市值"}, {"amount", "按成交额"}} {
-				mktPill(t, k, "mkt-size-"+z.key, lang.T(z.label), lang.T(z.label), p.Size == z.key, func() {
-					a.setMarketPrefs(func(p *mktPrefs) { p.Size = z.key })
-				})
-			}
-			mktGap(12)
+		for _, z := range []struct{ key, label string }{{"", "按市值"}, {"amount", "按成交额"}} {
+			mktPill(t, k, "mkt-size-"+z.key, lang.T(z.label), lang.T(z.label), p.Size == z.key, func() {
+				a.setMarketPrefs(func(p *mktPrefs) { p.Size = z.key })
+			})
 		}
+		mktGap(12)
 		for _, v := range []struct {
 			label string
 			list  bool
@@ -719,11 +834,15 @@ func (a *application) marketTable(t *ui.Theme, k palette) {
 			return
 		}
 		for _, s := range shown {
-			// A ticker has the company's name beside it, which Eastmoney has
-			// in Chinese only; a name its code.
+			// A ticker has the company's name beside it, a name its code.
+			// Eastmoney names American companies in Chinese, which the
+			// English shows not.
 			name, aside := p.tileName(s), s.Code
 			if name == s.Code {
-				aside = map[bool]string{true: "", false: s.Name}[lang.English() || s.Name == s.Code]
+				aside = s.Name
+				if s.Name == s.Code || lang.English() && strings.ContainsFunc(s.Name, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+					aside = ""
+				}
 			}
 			row := ui.Row().Key("mkt-row-"+s.ID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(34), mygostyle.Padding(0, 24), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(name)
 			row.Group().Style(mygostyle.Hover(mygostyle.Background(k.hover)))

@@ -16,6 +16,9 @@ const (
 	BoardUS Board = "us" // NASDAQ, NYSE and AMEX, sectors GICS's
 	BoardCN Board = "cn" // Shanghai and Shenzhen A shares, industries Shenwan's
 	BoardHK Board = "hk" // Hong Kong's main board and GEM
+	// BoardCrypto is the coins by market cap, TradingView's alone: its IDs
+	// are Binance's USDT markets.
+	BoardCrypto Board = "crypto"
 )
 
 // boardFilters are clist's fs for each board.
@@ -34,6 +37,7 @@ type Stock struct {
 	Cap, Amount    float64 // in the board's currency: the market cap, today's turnover
 	Turnover       float64 // of the float, today
 	PE, PB, YTD    float64 // PE the dynamic one, as Eastmoney's lists show
+	Logo           string  // TradingView's logoid, "" for none
 }
 
 // Snapshot returns the n largest stocks of b by market cap, largest first,

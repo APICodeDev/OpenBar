@@ -87,7 +87,10 @@ type mktGroup struct {
 	head float32 // the name's strip, 0 when it has no room or is the only one
 }
 
-const mktHead = 17
+const (
+	mktHead      = 17 // a sector's name over it
+	mktSectorGap = 4  // between sectors
+)
 
 // layoutMarketMap lays rows out in r: the sectors by their weight, then
 // each sector's stocks by theirs. Stocks weighing nothing are left off.
@@ -123,6 +126,9 @@ func layoutMarketMap(rows []market.Stock, weight func(market.Stock) float64, r u
 	var tiles []mktTile
 	for gi, gr := range squarify(gw, r) {
 		g := groups[gi]
+		if len(groups) > 1 { // the sectors apart, as TradingView keeps them
+			gr = ui.Rect{X: gr.X + mktSectorGap/2, Y: gr.Y + mktSectorGap/2, W: max(gr.W-mktSectorGap, 0), H: max(gr.H-mktSectorGap, 0)}
+		}
 		mg := mktGroup{name: g.name, r: gr}
 		inner := gr
 		if len(groups) > 1 && gr.H >= 3*mktHead && gr.W >= 48 {

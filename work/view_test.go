@@ -56,6 +56,7 @@ func testAppFrom(set settings) *application {
 	a := newApplication(set, "", market.Binance{HTTP: offlineHTTP}, func(f func()) { f() })
 	a.yahoo.HTTP = offlineHTTP
 	a.east.HTTP = offlineHTTP
+	a.tv.HTTP = offlineHTTP
 	a.webhookHTTP = offlineHTTP
 	a.us.fetch = func(context.Context) ([]byte, error) { return nil, errors.New("offline test") }
 	a.nse.fetch = a.us.fetch
