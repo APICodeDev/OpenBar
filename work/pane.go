@@ -579,11 +579,15 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 	st := &a.set.Chart
 	kind, _ := kindOf(ind.Kind)
 	ax := axis{h: r.H, top: 0.1, bottom: 0.92}
+	pv := a.paneView(ind.ID)
 	var s *series
 	lo, hi := math.Inf(1), math.Inf(-1)
 	if !ind.Hidden && kind.script != nil {
 		s = a.seriesFor(ind)
 		lo, hi = scriptRangeFor(ind, kind, s, from, to, lo, hi, false)
+		if !pv.scale.manual && !ind.itemHidden("labels") && s.vm != nil && s.vm.Err == nil {
+			lo, hi = paneTextRange(p, s.drawingObjects().labels, from, to, ax, lo, hi)
+		}
 	} else if !ind.Hidden && kind.broken == "" {
 		s = a.seriesFor(ind)
 		for plIdx, pl := range kind.plots {
@@ -619,7 +623,6 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		d := max(math.Abs(hi)*0.01, 1e-8)
 		lo, hi = lo-d, hi+d
 	}
-	pv := a.paneView(ind.ID)
 	sc := prices{lo: lo, hi: hi}
 	if pv.scale.manual {
 		sc = pv.scale

@@ -682,10 +682,7 @@ func scriptText(p *ui.Painter, text string, color float64, size int) scriptLines
 	if !ok || text == "" {
 		return scriptLines{}
 	}
-	fs := float32(size)
-	if size <= 5 {
-		fs = labelFont[max(size, 0)]
-	}
+	fs := labelFontSize(size)
 	var out scriptLines
 	for _, ln := range strings.Split(text, "\n") {
 		sp := span(ln, fs, tc, 0)
@@ -873,6 +870,48 @@ func drawTable(p *ui.Painter, r ui.Rect, t pine.Table) {
 // those, version 6's size in points.
 var labelFont = []float32{11, 9, 10, 12, 15, 20}
 
+func labelFontSize(size int) float32 {
+	if size < len(labelFont) {
+		return labelFont[max(size, 0)]
+	}
+	return float32(size)
+}
+
+func isPaneText(lb pine.Label) bool {
+	return !lb.Overlay && lb.YLoc == pine.LocAbsolute && lb.Style == pine.LabelNone
+}
+
+// Plain text ends at its price. Fit the anchors first, then leave enough
+// room above each one for the text, even in a short pane.
+func paneTextRange(p *ui.Painter, labels []pine.Label, from, to int, ax axis, lo, hi float64) (float64, float64) {
+	type anchor struct {
+		y      float64
+		height float32
+	}
+	var tall []anchor
+	for _, lb := range labels {
+		if !isPaneText(lb) || lb.X < from || lb.X > to || lb.Text == "" || math.IsInf(lb.Y, 0) {
+			continue
+		}
+		c, ok := toColor(lb.TextColor)
+		if !ok {
+			continue
+		}
+		lo, hi = min(lo, lb.Y), max(hi, lb.Y)
+		_, h := paintTextSize(p, 0, span(lb.Text, labelFontSize(lb.Size), c, 500))
+		if h > ax.h*ax.top {
+			tall = append(tall, anchor{lb.Y, h})
+		}
+	}
+	for _, a := range tall {
+		// The distance from lo to the anchor must fit below the text.
+		if room := ax.h*ax.bottom - a.height; room > 0 {
+			hi = max(hi, lo+(a.y-lo)*float64(ax.band()/room))
+		}
+	}
+	return lo, hi
+}
+
 // drawLabels draws the labels the script left, as TradingView does: the
 // label styles a box pointing at the point, the shapes a shape there with
 // the text above, style_none the text alone.
@@ -906,15 +945,12 @@ func drawLabels(cv canvas, s *series) {
 		if math.IsNaN(float64(y)) {
 			continue
 		}
-		fs := float32(lb.Size)
-		if lb.Size <= 5 {
-			fs = labelFont[max(lb.Size, 0)]
-		}
-		drawLabel(p, lb, x, y, fs)
+		drawLabel(p, lb, x, y, !cv.main)
 	}
 }
 
-func drawLabel(p *ui.Painter, lb pine.Label, x, y, fs float32) {
+func drawLabel(p *ui.Painter, lb pine.Label, x, y float32, pane bool) {
+	fs := labelFontSize(lb.Size)
 	fill, filled := toColor(lb.Color)
 	textCol, _ := toColor(lb.TextColor)
 	sp := span(lb.Text, fs, textCol, 500)
@@ -956,6 +992,9 @@ func drawLabel(p *ui.Painter, lb pine.Label, x, y, fs float32) {
 		box(x, y)
 	case pine.LabelNone:
 		if lb.Text != "" {
+			if pane && isPaneText(lb) {
+				y -= th / 2
+			}
 			label(p, x, y, sp, alignCenter)
 		}
 	default: // a shape at the point, the text above it
