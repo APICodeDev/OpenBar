@@ -86,6 +86,19 @@ type style struct {
 	WatchFolded bool `json:",omitempty"`
 	// Zoom zooms the whole window, as a browser zooms a page: 0 is 1.
 	Zoom float64
+	// TabWidth is how wide a tab is while the strip has room: 0 is tabWidth.
+	TabWidth float64 `json:",omitempty"`
+}
+
+// tabWidths are the tab widths the settings offer, "" the default.
+var tabWidths = []option{{"120", "窄"}, {"", "标准"}, {"220", "宽"}, {"280", "很宽"}}
+
+// tabWidth is how wide a tab is while the strip has room.
+func (st style) tabWidth() float64 {
+	if st.TabWidth == 0 {
+		return tabWidth
+	}
+	return st.TabWidth
 }
 
 func defaultStyle() style {
@@ -150,6 +163,9 @@ func (st *style) fix() {
 	st.WatchDetailH = min(max(st.WatchDetailH, detailMinH), detailMaxH)
 	if st.Zoom != 0 {
 		st.Zoom = min(max(st.Zoom, zoomSteps[0]), zoomSteps[len(zoomSteps)-1])
+	}
+	if st.TabWidth != 0 && !(st.TabWidth >= tabMinWidth && st.TabWidth <= 400) {
+		st.TabWidth = 0
 	}
 }
 

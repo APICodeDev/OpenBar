@@ -21,13 +21,15 @@ type tab struct {
 
 // tabBarHeight is how much the strip of tabs takes at the window's top, the
 // title bar's height: the window's buttons sit at its right end. A tab is
-// tabHeight of it, standing on its bottom, as wide as every other.
+// tabHeight of it, standing on its bottom, as wide as every other: tabWidth
+// unless the settings pick another, narrower as the strip fills, as a
+// browser's.
 const (
 	tabBarHeight = 40
 	tabHeight    = 34
 	tabWidth     = 168
+	tabMinWidth  = 96
 	tabRound     = 8 // the tab shown's top corners, and the curves into the toolbar
-	tabFade      = 14
 	// trafficLightY has the 14 tall traffic lights halfway down the strip.
 	trafficLightY = (tabBarHeight - 14) / 2
 )
@@ -398,14 +400,16 @@ func (a *application) tabMove(i int) (last, chg float64, ok, moved bool) {
 // tabButton is tab i, as TradingView's: the tab shown is cut out of the strip
 // in the toolbar's colour, its foot curving into it; the others sit on the
 // strip, a line between two of them. Every tab is as wide, so the price and
-// move it shows, faded where they run out of room, never change its width.
+// move it shows, cut with … where they run out of room, never change its
+// width.
 // afterLit says the tab before is shown or hovered; it returns whether this
 // one is.
 func (a *application) tabButton(t *ui.Theme, k palette, i int, afterLit *ui.Signal[bool]) *ui.Signal[bool] {
 	label := a.tabLabel(i)
 	root := tabLayoutOf(a.tabs[i].Layout).root
 	shown := i == a.set.Tab
-	slot := ui.Box().Key(fmt.Sprintf("tab-%d", i)).Style(mygostyle.Width(tabWidth), mygostyle.MinWidth(96), mygostyle.Shrink(1), mygostyle.Height(tabHeight), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("显示标签 %s", label)).
+	width := modelValue(a, func() float32 { return float32(a.set.Chart.tabWidth()) })
+	slot := ui.Box().Key(fmt.Sprintf("tab-%d", i)).Style(mygostyle.Width(width.Get), mygostyle.MinWidth(tabMinWidth), mygostyle.Shrink(1), mygostyle.Height(tabHeight), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("显示标签 %s", label)).
 		Tooltip(lang.T("点击换品种，拖动调整顺序，中键关闭")).Drag(tabDrag{i})
 	slot.OnDrop(func(got tabDrag, _ ui.Point) { a.moveTab(got.i, i) })
 	lit := ui.NewSignal(shown)
@@ -495,47 +499,35 @@ func tabFoot(k palette, left bool) {
 }
 
 // tabText is what tab i reads: the market's name, then its price and move
-// in the move's colour, cut at the × and faded there.
+// in the move's colour, one line cut with … at the ×.
 func (a *application) tabText(t *ui.Theme, k palette, i int, sym string) {
-	box := ui.Row().Key(fmt.Sprintf("tab-text-%d", i)).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Overflow(mygostyle.ClipX), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center))
-	ui.Watch(func() float32 { return box.Size().Get().Width }, func(w, _ float32) {
-		if w <= tabFade {
-			box.Mask()
-			return
+	base, _ := a.names(sym)
+	if sym == "" {
+		base = a.tabLabel(i)
+	}
+	type prices struct {
+		text string
+		tint mygostyle.Color
+	}
+	quote := modelValue(a, func() prices {
+		last, chg, ok, moved := a.tabMove(i)
+		if !ok {
+			return prices{}
 		}
-		box.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, From: mygostyle.Hex("#000000"), To: mygostyle.Transparent,
-			Start: 1 - tabFade/w, End: 1}})
+		value := prices{"  " + a.commaPrice(sym, last), t.Text}
+		if moved {
+			value.text += fmt.Sprintf("  %+.2f%%", chg*100)
+			value.tint = k.move(chg)
+		}
+		return value
 	})
-	box.Children(func() {
-		base, _ := a.names(sym)
-		if sym == "" {
-			base = a.tabLabel(i)
-		}
-		fixedText(ui.Span{Text: base, Style: mygostyle.Of(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.TextColor(t.Text))})
-		type prices struct {
-			last, change string
-			tint         mygostyle.Color
-		}
-		quote := modelValue(a, func() prices {
-			last, chg, ok, moved := a.tabMove(i)
-			if !ok {
-				return prices{}
-			}
-			value := prices{last: a.commaPrice(sym, last), tint: t.Text}
-			if moved {
-				value.change = fmt.Sprintf("%+.2f%%", chg*100)
-				value.tint = k.move(chg)
-			}
-			return value
-		})
-		show := func(get func() string) {
-			ui.Show(func() bool { return get() != "" }, func() {
-				ui.Text(get).Style(mygostyle.FontSize(13), mygostyle.SingleLine(true), mygostyle.NoShrink(true), mygostyle.TextColor(func() mygostyle.Color { return quote.Get().tint }))
-			})
-		}
-		show(func() string { return quote.Get().last })
-		show(func() string { return quote.Get().change })
-	})
+	spans := func() []ui.Span {
+		q := quote.Get()
+		return []ui.Span{{Text: base, Style: mygostyle.Of(mygostyle.FontWeight(600), mygostyle.TextColor(t.Text))},
+			{Text: q.text, Style: mygostyle.Of(mygostyle.TextColor(q.tint))}}
+	}
+	// Cut text takes the pointer for itself; the tab under it must, to drag.
+	ui.Spans(spans).Key(fmt.Sprintf("tab-text-%d", i)).PassThrough(true).Style(mygostyle.FontSize(13), mygostyle.MaxLines(1), mygostyle.Grow(1), mygostyle.MinWidth(0))
 }
 
 // tabAddButton is the + beside the last tab: it asks what the new tab starts

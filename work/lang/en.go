@@ -2187,4 +2187,10 @@ var en = map[string]string{
 	"终点":    "End point",
 	"端点":    "Endpoints",
 	"普通|端点": "Normal",
+	"标签宽度":  "Tab width",
+	"窄":     "Narrow",
+	"标准":    "Standard",
+	"宽":     "Wide",
+	"很宽":    "Extra wide",
+	"顶部每个标签的宽度；标签多到放不下时一起变窄，文字放不下以省略号结尾": "Width of each tab at the top; tabs narrow together when the strip is full, and text that does not fit ends with an ellipsis",
 }

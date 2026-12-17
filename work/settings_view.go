@@ -332,6 +332,14 @@ func (a *application) lookPage(t *ui.Theme, k palette) {
 		a.dropdown("界面缩放", zooms, strconv.FormatFloat(a.uiZoom(), 'f', -1, 64), func(v string) { st.Zoom, _ = strconv.ParseFloat(v, 64) }).
 			Tooltip(lang.T("整个窗口的文字、图标和图表一起放大缩小；也可以按 ⌘= 和 ⌘-，⌘0 回到实际大小"))
 	})
+	row("标签宽度", func() {
+		cur := ""
+		if st.TabWidth != 0 {
+			cur = strconv.FormatFloat(st.TabWidth, 'f', -1, 64)
+		}
+		a.dropdown("标签宽度", tabWidths, cur, func(v string) { st.TabWidth, _ = strconv.ParseFloat(v, 64) }).
+			Tooltip(lang.T("顶部每个标签的宽度；标签多到放不下时一起变窄，文字放不下以省略号结尾"))
+	})
 	row("自选列表", func() {
 		a.dropdown("自选列表", watchPlaces, st.Watchlist, func(v string) { st.Watchlist = v }).
 			Tooltip(lang.T("搜索框和自选列表放在哪里；顶栏右边的按钮也能换，放在下方时拖它的上沿调高度"))

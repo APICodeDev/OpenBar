@@ -742,6 +742,50 @@ func TestTabStripShowsTheMove(t *testing.T) {
 	}
 }
 
+// TestTabTextStaysInTheTab: a tab's market, price and move never run past
+// its edge; the width 外观 › 标签宽度 picks is the tab's while the strip has
+// room, and every tab narrows alike when it has not (#120).
+func TestTabTextStaysInTheTab(t *testing.T) {
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	inside := func(how string) ui.Rect {
+		t.Helper()
+		tab, ok := tt.Find("显示标签 BTC")
+		if !ok {
+			t.Fatalf("%s: no tab", how)
+		}
+		// Every text that starts in the tab ends in it.
+		for _, s := range tt.Texts() {
+			text, ok := tt.Find(s)
+			if ok && text.Y < tabBarHeight && text.X >= tab.X && text.X < tab.X+tab.W && text.X+text.W > tab.X+tab.W+0.5 {
+				t.Fatalf("%s: %q ends at %v, past the tab's edge at %v", how, s, text.X+text.W, tab.X+tab.W)
+			}
+		}
+		return tab
+	}
+	if w := inside("standard").W; math.Abs(float64(w-tabWidth)) > 0.5 {
+		t.Fatalf("a tab is %v wide, want %v", w, tabWidth)
+	}
+
+	openSettings(t, tt, "外观")
+	click(t, tt, "标准")
+	click(t, tt, "很宽")
+	click(t, tt, "确认")
+	if w := inside("很宽").W; math.Abs(float64(w-280)) > 0.5 || loadSettings(a.file).Chart.TabWidth != 280 {
+		t.Fatalf("很宽: the tab is %v wide, %v saved; want 280", w, loadSettings(a.file).Chart.TabWidth)
+	}
+
+	for range 7 {
+		quickTab(a)
+	}
+	tt.Frame()
+	tt.Frame()
+	if w := inside("eight tabs").W; w >= 280 || w < tabMinWidth {
+		t.Fatalf("eight tabs are %v wide each, want narrower than 280 and at least %v", w, tabMinWidth)
+	}
+}
+
 // TestTabShownJoinsTheToolbar: the tab shown is the toolbar's colour down to
 // the strip's foot, its foot curving into the toolbar on both sides, while
 // the strip around it is a colour of its own, in both themes.
