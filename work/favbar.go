@@ -146,7 +146,7 @@ func (a *application) floatingBar(t *ui.Theme, k palette, key string, fx, fy *fl
 		a.dragGrip(t, k, key+"-grip", label, lang.T("按住拖动工具栏"), 14, 30, 13, func(dx, dy float32) {
 			l, r, tp, b := left.Bounds(), right.Bounds(), top.Bounds(), bottom.Bounds()
 			dropAt(fx, fy, l.W, tp.H, dx, dy, l.W+r.W, tp.H+b.H)
-			a.publishUI()
+			pos.Set(ui.Point{X: float32(*fx), Y: float32(*fy)}) // the others follow at the drop, as saving publishes
 		})
 	}
 	ui.Column().Key(key+"-lane").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(axisW), s.Bottom(timeH+12)).PassThrough(true).Children(func() {
