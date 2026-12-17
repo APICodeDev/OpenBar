@@ -26,15 +26,9 @@ var drawingSwatches = [...][10]string{
 
 func drawingColorHex(c s.Color) string { return fmt.Sprintf("#%02X%02X%02X", c.R, c.G, c.B) }
 
-func (a *application) drawingColorWell(t *ui.Theme, k palette, key string, read func() (s.Color, hexColor), set func(hexColor)) ui.Element {
-	cur, _ := read()
-	return a.drawingColorControl(t, k, key, cur, set, false, read)
-}
-
-func (a *application) drawingColorPen(t *ui.Theme, k palette, key string, cur s.Color, set func(hexColor)) ui.Element {
-	return a.drawingColorControl(t, k, key, cur, set, true, nil)
-}
-
+// drawingColorControl is a color well, or with pen the drawing bar's pen,
+// opening the swatches, the custom colors and the opacity. read, when given,
+// keeps it on the color as the settings change it.
 func (a *application) drawingColorControl(t *ui.Theme, k palette, key string, cur s.Color, set func(hexColor), pen bool, read func() (s.Color, hexColor)) ui.Element {
 	color := ui.NewSignal(cur)
 	if read != nil {

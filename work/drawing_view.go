@@ -795,11 +795,11 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 	ui.Row().Key("drawing-bar").Style(s.Height(38), s.Padding(0, 6), s.Gap(4), s.Align(s.Center), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)})).Children(func() {
 		ui.Text(lang.T(tool.label)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(0, 6, 0, 4), s.SingleLine(true))
 		if d.Kind != "range" && !isPosition(d.Kind) { // those take the up and down colors
-			a.drawingColorPen(t, k, "画线颜色", drawColor(d, k), func(h hexColor) {
+			a.drawingColorControl(t, k, "画线颜色", drawColor(d, k), func(h hexColor) {
 				a.remember("color:" + id)
 				d.Color = h
 				a.save()
-			}).Tooltip(lang.T("颜色"))
+			}, true, nil).Tooltip(lang.T("颜色"))
 		}
 		switch d.Kind {
 		case "text", "callout", "arrow_up", "arrow_down":
