@@ -571,6 +571,9 @@ func drawPolylines(cv canvas, ind *indicator, polylines []pine.Polyline) {
 			path.Close()
 		}
 		if c, ok := toColor(pl.FillColor); ok {
+			if h, has := ind.drawColor("polylines-fill"); has {
+				c = mygostyle.Color(h)
+			}
 			cv.p.FillPath(&path, c)
 		}
 		if c, ok := toColor(drawColorOf(ind, "polylines", pl.LineColor)); ok {

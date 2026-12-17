@@ -1756,6 +1756,8 @@ var en = map[string]string{
 	"方框":       "Boxes",
 	"线间填充":     "Line fills",
 	"多段线":      "Polylines",
+	"填充颜色":     "Fill color",
+	"%s填充颜色":   "%s fill color",
 	"脚本警报":     "Script alert()",
 	"监控":       "Target",
 	"监控对象":     "Alert target",

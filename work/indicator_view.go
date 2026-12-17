@@ -1284,6 +1284,14 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 						ind.setDrawColor(itemKey, h)
 						a.cell.repaintData()
 					}).Label(lang.F("%s颜色", name)).Tooltip(lang.T("颜色"))
+					if itemKey == "polylines" && a.scriptHasPolylineFill(ind) {
+						a.well("ind-"+id+"-obj-polylines-fill-color", func() (mygostyle.Color, hexColor) {
+							return a.drawObjectColor(ind, "polylines-fill", t.TextMuted)
+						}, func(h hexColor) {
+							ind.setDrawColor("polylines-fill", h)
+							a.cell.repaintData()
+						}).Label(lang.F("%s填充颜色", name)).Tooltip(lang.T("填充颜色"))
+					}
 				})
 			}
 		}
@@ -1360,6 +1368,25 @@ func (a *application) scriptDrawColor(ind *indicator, key string) (mygostyle.Col
 		return mygostyle.Color{}, false
 	}
 	return drawingObjectColor(s.drawingObjects(), s.vm, key)
+}
+
+// scriptHasPolylineFill is whether the script drew a polyline with a visible
+// fill, so that the style tab offers a color well for it.
+func (a *application) scriptHasPolylineFill(ind *indicator) bool {
+	k, ok := kindOf(ind.Kind)
+	if !ok || k.script == nil {
+		return false
+	}
+	s := a.seriesFor(ind)
+	if s == nil || s.vm == nil || s.vm.Err != nil {
+		return false
+	}
+	for _, pl := range s.drawingObjects().polylines {
+		if _, ok := toColor(pl.FillColor); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // drawingObjectColor picks a representative color of a script's drawing
@@ -1450,6 +1477,12 @@ func drawingObjectColor(objs *pineDrawObjects, vm *pine.Machine, key string) (my
 	case "polylines":
 		for _, pl := range objs.polylines {
 			if c, ok := first(pl.LineColor, pl.FillColor); ok {
+				return c, true
+			}
+		}
+	case "polylines-fill":
+		for _, pl := range objs.polylines {
+			if c, ok := first(pl.FillColor); ok {
 				return c, true
 			}
 		}

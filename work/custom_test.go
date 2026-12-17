@@ -879,6 +879,8 @@ indicator("Draw Color Test", overlay = true)
 if barstate.islast
     box.new(bar_index - 20, close * 1.005, bar_index, close * 0.995, bgcolor = color.rgb(0, 0, 255), border_color = color.rgb(0, 0, 255))
     line.new(bar_index - 20, close, bar_index, close, color = color.rgb(0, 255, 0), width = 3)
+    points = array.from(chart.point.from_index(bar_index - 30, close * 1.004), chart.point.from_index(bar_index - 24, close * 1.004), chart.point.from_index(bar_index - 24, close * 0.996), chart.point.from_index(bar_index - 30, close * 0.996))
+    polyline.new(points, closed = true, line_color = color.rgb(255, 255, 255), fill_color = color.rgb(0, 255, 255))
     label.new(bar_index - 5, close, "X", color = color.new(color.black, 100), textcolor = color.rgb(255, 255, 0), size = size.huge)
     var table tb = table.new(position.top_left, 1, 1)
     tb.cell(0, 0, "T", bgcolor = color.rgb(255, 0, 255), text_color = color.white, width = 10, height = 10)
@@ -894,7 +896,7 @@ if barstate.islast
 	tt.Frame()
 	tt.Frame()
 	click(t, tt, "样式")
-	for _, want := range []string{"框颜色", "窗格标签颜色", "线颜色", "表格颜色"} {
+	for _, want := range []string{"框颜色", "窗格标签颜色", "线颜色", "表格颜色", "多段线颜色", "多段线填充颜色"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("图形对象 lacks color well %q", want)
 		}
@@ -926,10 +928,16 @@ if barstate.islast
 	if findColor(tt.Image(), left, top, left+int(a.plotW)/6, top+int(a.plotH)/6, color.RGBA{255, 0, 255, 255}) < 0 {
 		t.Fatal("table is not magenta before its color override")
 	}
+	cyan, orange := color.RGBA{0, 255, 255, 255}, color.RGBA{255, 152, 0, 255}
+	polyX, polyY := win(a, m.v.x(last-27, m.w, len(m.bars)), m.y(m.bars[last].C))
+	if !near(int(polyX), int(polyY), cyan) {
+		t.Fatal("polyline fill is not cyan before its color override")
+	}
 	ind.setDrawColor("boxes", hexColor{R: 242, G: 54, B: 69, A: 255})
 	ind.setDrawColor("lines", hexColor{R: 41, G: 98, B: 255, A: 255})
 	ind.setDrawColor("tables", hexColor{R: 255, G: 152, B: 0, A: 255})
 	ind.setDrawColor("labels", hexColor{R: 255, G: 152, B: 0, A: 255})
+	ind.setDrawColor("polylines-fill", hexColor{R: 255, G: 152, B: 0, A: 255})
 	a.cell.repaintData()
 	tt.Frame()
 	if near(int(boxX), int(boxY), blue) || !near(int(boxX), int(boxY), red) {
@@ -939,8 +947,11 @@ if barstate.islast
 		t.Fatal("line color override did not recolor the line")
 	}
 	if findColor(tt.Image(), left, top, left+int(a.plotW)/6, top+int(a.plotH)/6, color.RGBA{255, 0, 255, 255}) >= 0 ||
-		findColor(tt.Image(), left, top, left+int(a.plotW)/6, top+int(a.plotH)/6, color.RGBA{255, 152, 0, 255}) < 0 {
+		findColor(tt.Image(), left, top, left+int(a.plotW)/6, top+int(a.plotH)/6, orange) < 0 {
 		t.Fatal("table color override did not recolor the table")
+	}
+	if near(int(polyX), int(polyY), cyan) || !near(int(polyX), int(polyY), orange) {
+		t.Fatal("polyline fill color override did not recolor the fill")
 	}
 	// A transparent label takes the color in its text, an opaque one in its
 	// background, so text and background never become one color.
@@ -954,7 +965,7 @@ if barstate.islast
 		t.Fatalf("opaque label color %v text %v", lb.Color, lb.TextColor)
 	}
 	cp := cloneIndicator(*ind)
-	if !cp.fix() || len(cp.DrawColors) != 4 || cp.DrawColors["boxes"] != ind.DrawColors["boxes"] {
+	if !cp.fix() || len(cp.DrawColors) != 5 || cp.DrawColors["boxes"] != ind.DrawColors["boxes"] {
 		t.Fatalf("copied drawing colors %v", cp.DrawColors)
 	}
 }
