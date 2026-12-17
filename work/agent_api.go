@@ -472,6 +472,7 @@ func (a *application) handleAPIChart(w http.ResponseWriter, r *http.Request) {
 		if sym != cl.symbol || iv != cl.interval {
 			a.on(cl, func() { a.openSynced(sym, iv) })
 		}
+		iv = cl.interval // the market may have no bars of iv: minutes for seconds
 	}); err != nil {
 		writeAPIError(w, http.StatusServiceUnavailable, err.Error())
 		return

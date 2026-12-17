@@ -395,6 +395,15 @@ func TestLocalAPIEndToEnd(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !chartRes.OK || chartRes.Symbol != "ETHUSDT" || chartRes.Interval != "4h" {
 		t.Fatalf("unexpected POST /api/chart: status=%d res=%+v", resp.StatusCode, chartRes)
 	}
+	// A perpetual has no bars of seconds: the answer says the minutes shown.
+	resp = doReq(http.MethodPost, "/api/chart", `{"symbol":"ETHUSDT.P","interval":"15s"}`)
+	if err := json.NewDecoder(resp.Body).Decode(&chartRes); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if chartRes.Symbol != "ETHUSDT.P" || chartRes.Interval != "1m" {
+		t.Fatalf("15s asked on a perpetual: %+v, want 1m", chartRes)
+	}
 
 	// Snapshot returns 503 when chart bars are empty right after symbol switch.
 	resp = doReq(http.MethodGet, "/api/snapshot.png", "")
