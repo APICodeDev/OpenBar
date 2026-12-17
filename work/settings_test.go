@@ -740,3 +740,40 @@ func TestCancelRestoresSignalMessage(t *testing.T) {
 		t.Fatalf("hook toggle/url not restored: %v %q", a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook)
 	}
 }
+
+// TestWatermarkColorAndSize: 图表 › 水印 takes a color and a size, and the
+// watermark is drawn in them (#120).
+func TestWatermarkColorAndSize(t *testing.T) {
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.set.Chart.Watermark = true
+	a.set.Chart.WatermarkColor = hexColor(mygostyle.Hex("#ff00ff"))
+	tt := newTester(a, true)
+	painted := func() (n int) {
+		tt.Frame()
+		tt.Frame()
+		img := tt.Image()
+		for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
+			for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
+				if c := img.RGBAAt(x, y); c.R > 230 && c.B > 230 && c.G < 30 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	standard := painted()
+	if standard == 0 {
+		t.Fatal("the watermark is not drawn in the color picked")
+	}
+	openSettings(t, tt, "图表")
+	click(t, tt, "水印大小")
+	click(t, tt, "128")
+	click(t, tt, "确认")
+	if got := loadSettings(a.file).Chart.WatermarkSize; got != 128 {
+		t.Fatalf("saved watermark size %v, want 128", got)
+	}
+	if large := painted(); large < standard*3 {
+		t.Fatalf("at 128 the watermark paints %d pixels, at 56 %d: want it much larger", large, standard)
+	}
+}

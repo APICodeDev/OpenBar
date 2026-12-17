@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -915,7 +916,8 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	if st.Watermark {
 		base, quote := a.names(a.symbol)
 		iv, _ := intervalOf(a.interval)
-		wm := ui.Span{Text: base + suffix(quote) + " · " + iv.name(), Style: mygostyle.Of(mygostyle.FontSize(56), mygostyle.FontWeight(700), mygostyle.TextColor(k.text.Alpha(0.07)))}
+		size := cmp.Or(st.WatermarkSize, watermarkSize)
+		wm := ui.Span{Text: base + suffix(quote) + " · " + iv.name(), Style: mygostyle.Of(mygostyle.FontSize(float32(size)), mygostyle.FontWeight(700), mygostyle.TextColor(st.WatermarkColor.or(k.text.Alpha(0.07))))}
 
 		w, h := paintTextSize(p, 0, wm)
 		p.RichText(plot.X+(plot.W-w)/2, plot.Y+(plot.H-h)/2, 0, wm)

@@ -449,7 +449,14 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 		a.well("十字光标颜色", func() (s.Color, hexColor) { return st.Cross.or(k.cross), st.Cross }, func(h hexColor) { st.Cross = h })
 		a.dropdown("十字光标线型", crossStyles, st.CrossStyle, func(v string) { st.CrossStyle = v }).Style(s.Width(120))
 	})
-	a.checkRow(&st.Watermark, "水印", nil)
+	a.checkRow(&st.Watermark, "水印", func() {
+		a.well("水印颜色", func() (s.Color, hexColor) { return st.WatermarkColor.or(k.text.Alpha(0.07)), st.WatermarkColor }, func(h hexColor) { st.WatermarkColor = h })
+		cur := ""
+		if st.WatermarkSize != 0 {
+			cur = strconv.FormatFloat(st.WatermarkSize, 'f', -1, 64)
+		}
+		a.dropdown("水印大小", watermarkSizes, cur, func(v string) { st.WatermarkSize, _ = strconv.ParseFloat(v, 64) }).Style(s.Width(96))
+	})
 
 	section(t, "图例")
 	a.checkRow(&st.Title, "商品名称和周期", nil)

@@ -2193,4 +2193,6 @@ var en = map[string]string{
 	"宽":     "Wide",
 	"很宽":    "Extra wide",
 	"顶部每个标签的宽度；标签多到放不下时一起变窄，文字放不下以省略号结尾": "Width of each tab at the top; tabs narrow together when the strip is full, and text that does not fit ends with an ellipsis",
+	"水印颜色": "Watermark color",
+	"水印大小": "Watermark size",
 }
