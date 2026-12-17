@@ -926,9 +926,9 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		p.RichText(plot.X+(plot.W-w)/2, plot.Y+(plot.H-h)/2, 0, wm)
 	}
 
-	maxVol := 0.0
-	for _, b := range bars[from : to+1] {
-		maxVol = max(maxVol, b.V)
+	volCap := 0.0
+	if st.Volume {
+		volCap = volumeCap(bars[from : to+1])
 	}
 	bw := max(px, float32(math.Floor(float64(v.spacing*0.72*s)))/s)
 	if w := int(math.Round(float64(bw * s))); w > 1 && w%2 == 0 {
@@ -941,7 +941,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	volUp, volDown := readable(k.up, mygostyle.Hex(barUp), bg, mygostyle.Hex(barUp)), readable(k.down, mygostyle.Hex(barDown), bg, mygostyle.Hex(barDown))
 	p.Clip(plot, 0, func() {
 		a.shadeSessions(p, plot, bars, from, to, func(i int) float32 { return mid(xAt(i)) }, v.spacing)
-		for i := from; i <= to && st.Volume && maxVol > 0; {
+		for i := from; i <= to && volCap > 0; {
 			xc := mid(plot.X + v.x(i, plot.W, n))
 			vol, j := bars[i].V, i
 			if v.spacing < px {
@@ -950,12 +950,18 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 					vol = max(vol, bars[j].V)
 				}
 			}
-			h := float32(vol/maxVol) * plot.H * 0.18
+			h := float32(min(vol/volCap, 1)) * plot.H * 0.18
 			c := volDown
 			if a.barRising(bars, j) {
 				c = volUp
 			}
-			p.Fill(ui.Rect{X: xc - bw/2, Y: plot.Y + plot.H - h, W: bw, H: h}, c.Alpha(0.3), 0)
+			r := ui.Rect{X: xc - bw/2, Y: plot.Y + plot.H - h, W: bw, H: h}
+			if vol > volCap { // past the cap: stood at it, darker and topped in the full color
+				p.Fill(r, c.Alpha(0.6), 0)
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 2 * px}, c, 0)
+			} else {
+				p.Fill(r, c.Alpha(0.3), 0)
+			}
 			i = j + 1
 		}
 		a.drawVPVR(p, plot, bars, from, to, y, px, mid, snap)
@@ -1376,4 +1382,26 @@ func suffix(quote string) string {
 		return ""
 	}
 	return "/" + quote
+}
+
+// volumeCap is the volume the bars' volume stands up to: the bars' largest,
+// unless that is more than volCapTimes their 95th percentile, as a burst of
+// trade in a quiet night makes it. Then the cap is there, so the rest still
+// read; on liquid markets the largest of 110 bars runs 2 to 5 times that
+// percentile, so the cap seldom bites.
+func volumeCap(bars []market.Bar) float64 {
+	const volCapTimes = 4
+	vols := make([]float64, len(bars))
+	for i, b := range bars {
+		vols[i] = b.V
+	}
+	slices.Sort(vols)
+	if len(vols) == 0 {
+		return 0
+	}
+	top, p95 := vols[len(vols)-1], vols[(len(vols)-1)*95/100]
+	if p95 > 0 && top > p95*volCapTimes {
+		return p95 * volCapTimes
+	}
+	return top
 }

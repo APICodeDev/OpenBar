@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"math"
 	"slices"
 	"testing"
@@ -243,5 +244,41 @@ func TestPriceTicksZero(t *testing.T) {
 		if v == 0 && math.Signbit(v) {
 			t.Fatalf("%v holds -0, which reads %q", priceTicks(-12, 110, 4, false), formatPrice(v, 0))
 		}
+	}
+}
+
+// TestVolumeSurgeLeavesTheRestReadable: one bar trading a thousand times the
+// others, as a quiet night's burst, is stood at a cap so the other bars'
+// volume still shows, not squashed to nothing under it (#120).
+func TestVolumeSurgeLeavesTheRestReadable(t *testing.T) {
+	a := testApp()
+	for i := range a.bars {
+		a.bars[i].V = 10
+	}
+	a.bars[len(a.bars)-20].V = 10_000
+	tt := newTester(a, true)
+	frame := func(volume bool) *image.RGBA {
+		a.set.Chart.Volume = volume
+		a.cell.repaintData()
+		tt.Frame()
+		tt.Frame()
+		return tt.Image()
+	}
+	on, off := frame(true), frame(false)
+	// The columns the volume paints at least 4 pixels of.
+	cols := 0
+	for x := on.Bounds().Min.X; x < on.Bounds().Max.X; x++ {
+		n := 0
+		for y := on.Bounds().Min.Y; y < on.Bounds().Max.Y; y++ {
+			if on.RGBAAt(x, y) != off.RGBAAt(x, y) {
+				n++
+			}
+		}
+		if n >= 4 {
+			cols++
+		}
+	}
+	if cols < 200 {
+		t.Fatalf("the volume shows in %d columns; under the surge the other bars are squashed flat", cols)
 	}
 }
