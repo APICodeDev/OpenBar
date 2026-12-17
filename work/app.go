@@ -201,6 +201,7 @@ type application struct {
 	stratID    int64
 	stratRange strategyRangeState // backtest date range and its cached result
 	scr        screenerState
+	mkt        mktState
 	ob         orderBookState
 	gex        gexState
 

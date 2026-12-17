@@ -576,6 +576,7 @@ func (a *application) navShortcuts() {
 		ui.Shortcut(ui.Alt, ui.KeyD, a.toggleOrderBook)
 		ui.Shortcut(ui.Alt, ui.KeyG, a.openGoto)
 		ui.Shortcut(ui.Alt, ui.KeyN, a.openNotes)
+		ui.Shortcut(ui.Alt, ui.KeyH, a.openMarketMap)
 		ui.Shortcut(ui.Alt, ui.KeyO, a.openTree)
 		ui.Shortcut(ui.Alt, ui.KeyS, a.openScreener)
 		ui.Shortcut(ui.Alt, ui.KeyW, a.toggleWatchCurrent)
@@ -607,7 +608,7 @@ func (a *application) navShortcuts() {
 
 // modalOpen is whether a dialog takes the keys.
 func (a *application) modalOpen() bool {
-	return a.dialog || a.indList || a.indDialog || a.drawDialog || a.ed != nil || a.intra != nil || a.symSearch || a.ivq.open || a.alertsOpen || a.gotoOpen || a.treeOpen || a.replay.sim.ReportOpen || a.set.Paper.Acct.ReportOpen || a.stratOpen || a.scr.Open || a.notesOpen || a.trading.Open || a.realTrade.ReportOpen || a.realTrade.Pending != nil || a.realTrade.Editing != nil
+	return a.dialog || a.indList || a.indDialog || a.drawDialog || a.ed != nil || a.intra != nil || a.symSearch || a.ivq.open || a.alertsOpen || a.gotoOpen || a.treeOpen || a.replay.sim.ReportOpen || a.set.Paper.Acct.ReportOpen || a.stratOpen || a.scr.Open || a.mkt.Open || a.notesOpen || a.trading.Open || a.realTrade.ReportOpen || a.realTrade.Pending != nil || a.realTrade.Editing != nil
 }
 
 // typing is whether text is being typed outside a dialog: in the search,
