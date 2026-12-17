@@ -444,6 +444,7 @@ func (a *application) scriptBarColors() func(i int) (mygostyle.Color, bool) {
 	type source struct {
 		cols       []float64
 		off, first int
+		override   hexColor
 	}
 	var sources []source
 	for n := range a.indicators {
@@ -458,7 +459,8 @@ func (a *application) scriptBarColors() func(i int) (mygostyle.Color, bool) {
 			if s.vm == nil || j >= len(s.vm.BarColors) || ind.itemHidden(key) || s.off(key) {
 				continue
 			}
-			sources = append(sources, source{s.vm.BarColors[j], s.vm.BarColorOff[j], firstShown(s.vm, key)})
+			override, _ := ind.drawColor(key)
+			sources = append(sources, source{s.vm.BarColors[j], s.vm.BarColorOff[j], firstShown(s.vm, key), override})
 		}
 	}
 	if len(sources) == 0 {
@@ -469,6 +471,9 @@ func (a *application) scriptBarColors() func(i int) (mygostyle.Color, bool) {
 			src := sources[n]
 			if j := i - src.off; j >= src.first && j < len(src.cols) {
 				if c, ok := toColor(src.cols[j]); ok {
+					if src.override.set() {
+						c = mygostyle.Color(src.override)
+					}
 					return c, true
 				}
 			}

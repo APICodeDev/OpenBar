@@ -245,6 +245,9 @@ type indicator struct {
 	ShapeLocs []int `json:",omitempty"`
 	// ShapeColors are the shapes' colors; unset, the script's.
 	ShapeColors []hexColor `json:",omitempty"`
+	// DrawColors are the drawing objects' colors by layer key ("boxes",
+	// "labels", "lines", "tables", "hline:0"…); unset, the script's.
+	DrawColors map[string]hexColor `json:",omitempty"`
 	// NoLabels hides its newest values on the axes, as TradingView's last
 	// value label switch does.
 	NoLabels bool `json:",omitempty"`
@@ -355,6 +358,32 @@ func (ind *indicator) shapeColor(j int, sh pine.Shape) mygostyle.Color {
 	return def
 }
 
+// drawColor is the color set for a script's drawing object layer, if any.
+func (ind *indicator) drawColor(key string) (hexColor, bool) {
+	if ind == nil || ind.DrawColors == nil {
+		return hexColor{}, false
+	}
+	h, ok := ind.DrawColors[key]
+	if !ok || !h.set() {
+		return hexColor{}, false
+	}
+	return h, true
+}
+
+func (ind *indicator) setDrawColor(key string, h hexColor) {
+	if !h.set() {
+		delete(ind.DrawColors, key)
+		if len(ind.DrawColors) == 0 {
+			ind.DrawColors = nil
+		}
+		return
+	}
+	if ind.DrawColors == nil {
+		ind.DrawColors = map[string]hexColor{}
+	}
+	ind.DrawColors[key] = h
+}
+
 func (ind *indicator) setShapeColor(j int, h hexColor) {
 	if len(ind.ShapeColors) <= j {
 		ind.ShapeColors = append(ind.ShapeColors, make([]hexColor, j+1-len(ind.ShapeColors))...)
@@ -419,6 +448,16 @@ const (
 func (ind *indicator) fix() bool {
 	if ind.Precision < 0 || ind.Precision > 9 {
 		ind.Precision = 0
+	}
+	if len(ind.DrawColors) > 0 {
+		for key, h := range ind.DrawColors {
+			if !h.set() {
+				delete(ind.DrawColors, key)
+			}
+		}
+		if len(ind.DrawColors) == 0 {
+			ind.DrawColors = nil
+		}
 	}
 	if len(ind.ShapeLocs) > 0 {
 		for j, v := range ind.ShapeLocs {
@@ -542,6 +581,7 @@ func cloneIndicator(ind indicator) indicator {
 	ind.Params, ind.Colors, ind.Downs, ind.Widths = slices.Clone(ind.Params), slices.Clone(ind.Colors), slices.Clone(ind.Downs), slices.Clone(ind.Widths)
 	ind.PlotOff, ind.Hide, ind.Styles = slices.Clone(ind.PlotOff), maps.Clone(ind.Hide), slices.Clone(ind.Styles)
 	ind.HideOn, ind.ShapeLocs, ind.ShapeColors = slices.Clone(ind.HideOn), slices.Clone(ind.ShapeLocs), slices.Clone(ind.ShapeColors)
+	ind.DrawColors = maps.Clone(ind.DrawColors)
 	return ind
 }
 

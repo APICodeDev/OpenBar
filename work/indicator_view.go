@@ -1271,12 +1271,19 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 			for _, o := range rows {
 				objects++
 				itemKey, name := o.key, o.name
-				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Align(mygostyle.Center)).Children(func() {
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
 					on := ui.NewSignal(!ind.itemHidden(itemKey))
 					ui.Checkbox(on, name).OnChange(func() {
 						ind.setItemHidden(itemKey, !on.Peek())
 						a.cell.repaintData()
 					}).Key("ind-"+id+"-obj-"+strings.ReplaceAll(itemKey, ":", "-")).Style(mygostyle.Width(260), mygostyle.NoShrink(true)).Label(lang.F("显示 %s", name))
+					ui.Box().Style(mygostyle.Grow(1))
+					a.well("ind-"+id+"-obj-"+strings.ReplaceAll(itemKey, ":", "-")+"-color", func() (mygostyle.Color, hexColor) {
+						return a.drawObjectColor(ind, itemKey, t.TextMuted)
+					}, func(h hexColor) {
+						ind.setDrawColor(itemKey, h)
+						a.cell.repaintData()
+					}).Label(lang.F("%s颜色", name)).Tooltip(lang.T("颜色"))
 				})
 			}
 		}
@@ -1329,6 +1336,131 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 			ui.Checkbox(scaled, lang.T("参与价格轴自动缩放")).OnChange(func() { ind.NoScale = !scaled.Peek(); a.cell.repaintData() }).Key("ind-" + id + "-scale")
 		})
 	}
+}
+
+// drawObjectColor is a script drawing object layer's color: the one set for
+// it, else a color from the objects the script drew, else fallback.
+func (a *application) drawObjectColor(ind *indicator, key string, fallback mygostyle.Color) (mygostyle.Color, hexColor) {
+	if h, ok := ind.drawColor(key); ok {
+		return mygostyle.Color(h), h
+	}
+	if c, ok := a.scriptDrawColor(ind, key); ok {
+		return c, hexColor{}
+	}
+	return fallback, hexColor{}
+}
+
+func (a *application) scriptDrawColor(ind *indicator, key string) (mygostyle.Color, bool) {
+	k, ok := kindOf(ind.Kind)
+	if !ok || k.script == nil {
+		return mygostyle.Color{}, false
+	}
+	s := a.seriesFor(ind)
+	if s == nil || s.vm == nil || s.vm.Err != nil {
+		return mygostyle.Color{}, false
+	}
+	return drawingObjectColor(s.drawingObjects(), s.vm, key)
+}
+
+// drawingObjectColor picks a representative color of a script's drawing
+// object layer for its color well.
+func drawingObjectColor(objs *pineDrawObjects, vm *pine.Machine, key string) (mygostyle.Color, bool) {
+	first := func(vals ...float64) (mygostyle.Color, bool) {
+		for _, v := range vals {
+			if c, ok := toColor(v); ok && c.A > 0 {
+				return c, true
+			}
+		}
+		return mygostyle.Color{}, false
+	}
+	if rest, ok := strings.CutPrefix(key, "hline:"); ok {
+		j, _ := strconv.Atoi(rest)
+		if j >= 0 && j < len(vm.HlineColor) {
+			return first(vm.HlineColor[j])
+		}
+		return mygostyle.Color{}, false
+	}
+	if rest, ok := strings.CutPrefix(key, "fill:"); ok {
+		j, _ := strconv.Atoi(rest)
+		if j >= 0 && j < len(vm.FillColors) {
+			if c, ok := first(vm.FillColors[j]...); ok {
+				return c, true
+			}
+		}
+		if j >= 0 && j < len(vm.FillTopCol) {
+			if c, ok := first(vm.FillTopCol[j]...); ok {
+				return c, true
+			}
+		}
+		if j >= 0 && j < len(vm.FillBotCol) {
+			return first(vm.FillBotCol[j]...)
+		}
+		return mygostyle.Color{}, false
+	}
+	if rest, ok := strings.CutPrefix(key, "bg:"); ok {
+		j, _ := strconv.Atoi(rest)
+		if j >= 0 && j < len(vm.BgColors) {
+			return first(vm.BgColors[j]...)
+		}
+		return mygostyle.Color{}, false
+	}
+	if rest, ok := strings.CutPrefix(key, "barcolor:"); ok {
+		j, _ := strconv.Atoi(rest)
+		if j >= 0 && j < len(vm.BarColors) {
+			return first(vm.BarColors[j]...)
+		}
+		return mygostyle.Color{}, false
+	}
+	switch key {
+	case "boxes":
+		for _, b := range objs.boxes {
+			if c, ok := first(b.Bg, b.Border); ok {
+				return c, true
+			}
+		}
+	case "labels":
+		for _, lb := range objs.labels {
+			if c, ok := first(lb.Color); ok {
+				return c, true
+			}
+			if c, ok := first(lb.TextColor); ok {
+				return c, true
+			}
+		}
+	case "lines":
+		for _, l := range objs.lines {
+			if c, ok := first(l.Color); ok {
+				return c, true
+			}
+		}
+	case "tables":
+		for _, t := range objs.tables {
+			if c, ok := first(t.Bg); ok {
+				return c, true
+			}
+			for _, cell := range t.Cells {
+				if c, ok := first(cell.Bg); ok {
+					return c, true
+				}
+			}
+			if c, ok := first(t.Frame, t.Border); ok {
+				return c, true
+			}
+		}
+	case "polylines":
+		for _, pl := range objs.polylines {
+			if c, ok := first(pl.LineColor, pl.FillColor); ok {
+				return c, true
+			}
+		}
+	case "linefills":
+		for _, f := range objs.fills {
+			if c, ok := first(f.Color); ok {
+				return c, true
+			}
+		}
+	}
+	return mygostyle.Color{}, false
 }
 
 // indicatorVisibilityPage is 可见范围: the bar sizes the kind shows on, as

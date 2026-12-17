@@ -869,6 +869,96 @@ if barstate.islast
 	}
 }
 
+// 图形对象 rows carry color wells; a color set for boxes, lines or tables
+// replaces the script's color on the chart.
+func TestCustomIndicatorDrawingObjectColors(t *testing.T) {
+	a, dir := customApp(t)
+	files, _ := readScripts(dir, nil)
+	write(t, filepath.Join(dir, "Draw Color Test.pine"), `//@version=6
+indicator("Draw Color Test", overlay = true)
+if barstate.islast
+    box.new(bar_index - 20, close * 1.005, bar_index, close * 0.995, bgcolor = color.rgb(0, 0, 255), border_color = color.rgb(0, 0, 255))
+    line.new(bar_index - 20, close, bar_index, close, color = color.rgb(0, 255, 0), width = 3)
+    label.new(bar_index - 5, close, "X", color = color.new(color.black, 100), textcolor = color.rgb(255, 255, 0), size = size.huge)
+    var table tb = table.new(position.top_left, 1, 1)
+    tb.cell(0, 0, "T", bgcolor = color.rgb(255, 0, 255), text_color = color.white, width = 10, height = 10)
+`)
+	files, _ = readScripts(dir, files)
+	a.takeScripts(files, false)
+	ind := findInd(a, "pine:Draw Color Test")
+	if ind == nil {
+		t.Fatalf("not on the chart: %+v", a.indicators)
+	}
+	tt := newTester(a, true)
+	a.openIndicator(ind.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "样式")
+	for _, want := range []string{"框颜色", "窗格标签颜色", "线颜色", "表格颜色"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("图形对象 lacks color well %q", want)
+		}
+	}
+	click(t, tt, "取消")
+	m := a.mapper()
+	left, top := int(chartLeft(a)), int(chartTop(a))
+	near := func(x, y int, want color.RGBA) bool {
+		img := tt.Image()
+		for dx := -6; dx <= 6; dx++ {
+			for dy := -6; dy <= 6; dy++ {
+				if c := img.RGBAAt(x+dx, y+dy); c.R == want.R && c.G == want.G && c.B == want.B {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	last := len(m.bars) - 1
+	blue, red := color.RGBA{0, 0, 255, 255}, color.RGBA{242, 54, 69, 255}
+	boxX, boxY := win(a, m.v.x(last-10, m.w, len(m.bars)), m.y(m.bars[last].C))
+	if !near(int(boxX), int(boxY), blue) {
+		t.Fatal("box is not blue before its color override")
+	}
+	lineX, lineY := win(a, m.v.x(last-15, m.w, len(m.bars)), m.y(m.bars[last].C))
+	if !near(int(lineX), int(lineY), color.RGBA{0, 255, 0, 255}) {
+		t.Fatal("line is not green before its color override")
+	}
+	if findColor(tt.Image(), left, top, left+int(a.plotW)/6, top+int(a.plotH)/6, color.RGBA{255, 0, 255, 255}) < 0 {
+		t.Fatal("table is not magenta before its color override")
+	}
+	ind.setDrawColor("boxes", hexColor{R: 242, G: 54, B: 69, A: 255})
+	ind.setDrawColor("lines", hexColor{R: 41, G: 98, B: 255, A: 255})
+	ind.setDrawColor("tables", hexColor{R: 255, G: 152, B: 0, A: 255})
+	ind.setDrawColor("labels", hexColor{R: 255, G: 152, B: 0, A: 255})
+	a.cell.repaintData()
+	tt.Frame()
+	if near(int(boxX), int(boxY), blue) || !near(int(boxX), int(boxY), red) {
+		t.Fatal("box color override did not recolor the box")
+	}
+	if near(int(lineX), int(lineY), color.RGBA{0, 255, 0, 255}) || !near(int(lineX), int(lineY), color.RGBA{41, 98, 255, 255}) {
+		t.Fatal("line color override did not recolor the line")
+	}
+	if findColor(tt.Image(), left, top, left+int(a.plotW)/6, top+int(a.plotH)/6, color.RGBA{255, 0, 255, 255}) >= 0 ||
+		findColor(tt.Image(), left, top, left+int(a.plotW)/6, top+int(a.plotH)/6, color.RGBA{255, 152, 0, 255}) < 0 {
+		t.Fatal("table color override did not recolor the table")
+	}
+	// A transparent label takes the color in its text, an opaque one in its
+	// background, so text and background never become one color.
+	clear, text := pine.Pack(0, 0, 0, 0), pine.Pack(255, 255, 0, 255)
+	lb := labelColorOf(ind, pine.Label{Color: clear, TextColor: text})
+	if lb.Color != clear || lb.TextColor != pine.Pack(255, 152, 0, 255) {
+		t.Fatalf("transparent label color %v text %v", lb.Color, lb.TextColor)
+	}
+	lb = labelColorOf(ind, pine.Label{Color: pine.Pack(0, 0, 255, 255), TextColor: text})
+	if lb.Color != pine.Pack(255, 152, 0, 255) || lb.TextColor != text {
+		t.Fatalf("opaque label color %v text %v", lb.Color, lb.TextColor)
+	}
+	cp := cloneIndicator(*ind)
+	if !cp.fix() || len(cp.DrawColors) != 4 || cp.DrawColors["boxes"] != ind.DrawColors["boxes"] {
+		t.Fatalf("copied drawing colors %v", cp.DrawColors)
+	}
+}
+
 func TestCustomIndicatorAlertsConditionAndPlotCross(t *testing.T) {
 	a, _ := customApp(t)
 	var desk []string
