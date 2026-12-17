@@ -370,9 +370,20 @@ func TestVPVRUIEndToEnd(t *testing.T) {
 			t.Errorf("Chinese leaked in English VPVR settings: %q", s)
 		}
 	}
-	for _, want := range []string{"Volume Profile", "Rows", "Value area %", "Width %", "Show value area", "Value area"} {
+	for _, want := range []string{"Inputs", "Style", "Visibility", "Volume Profile", "Rows", "Value area %", "Width %", "Show value area"} {
 		if !tt.HasText(want) {
 			t.Errorf("English VPVR settings missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	for _, page := range []string{"Style", "Visibility"} {
+		click(t, tt, page)
+		for _, s := range tt.Texts() {
+			if han(s) {
+				t.Errorf("Chinese leaked in English VPVR %s tab: %q", page, s)
+			}
+		}
+		if !tt.HasText("Value area") {
+			t.Errorf("English VPVR %s tab missing the plot %q; texts=%v", page, "Value area", tt.Texts())
 		}
 	}
 	a.closeIndicator(false)

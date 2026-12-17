@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -145,7 +146,7 @@ func TestIndicatorSearchArrowSelection(t *testing.T) {
 func TestIndicatorSettingsScroll(t *testing.T) {
 	kind := indKind{key: "test-many-inputs", short: "Many Inputs", name: "Many Inputs", plots: []plotDef{line("Last Plot", "#2962ff")}, calc: calcMA}
 	for i := 0; i < 25; i++ {
-		kind.params = append(kind.params, pnum("周期", 5, 1, 100, 1))
+		kind.params = append(kind.params, pnum(fmt.Sprintf("周期 %d", i+1), 5, 1, 100, 1))
 	}
 	original := indKinds
 	indKinds = append(indKinds, kind)
@@ -162,16 +163,22 @@ func TestIndicatorSettingsScroll(t *testing.T) {
 	if panel.H > 372 || !containsBounds(panel, footer) {
 		t.Errorf("settings footer %v is outside the 420px window's capped panel %v", footer, panel)
 	}
-	if last, found := tt.Find("Last Plot线色"); found && containsBounds(panel, last) && last.Y < footer.Y {
-		t.Error("last style control is visible before scrolling")
+	if last, found := tt.Find("Many Inputs 周期 25"); found && containsBounds(panel, last) && last.Y < footer.Y {
+		t.Error("last input is visible before scrolling")
 	}
 	tt.Wheel(testPoint(panel.X+panel.W/2, panel.Y+150), 0, 2000, false, 0)
 	tt.Advance(time.Second)
-	if last, ok := tt.Find("Last Plot线色"); !ok || !containsBounds(panel, last) || last.Y+last.H > footer.Y {
-		t.Errorf("wheel did not reveal the last style control above the footer: %v", last)
+	if last, ok := tt.Find("Many Inputs 周期 25"); !ok || !containsBounds(panel, last) || last.Y+last.H > footer.Y {
+		t.Errorf("wheel did not reveal the last input above the footer: %v", last)
 	}
 	if got, _ := tt.Find("确认"); got != footer {
 		t.Errorf("footer moved from %v to %v while scrolling", footer, got)
+	}
+	click(t, tt, "样式")
+	panel = findBounds(t, tt, "Many Inputs 设置")
+	footer = findBounds(t, tt, "确认")
+	if last, ok := tt.Find("Last Plot线色"); !ok || !containsBounds(panel, last) || last.Y+last.H > footer.Y {
+		t.Errorf("样式 page does not show the plot's style control above the footer: %v", last)
 	}
 }
 
@@ -181,6 +188,7 @@ func TestSingleIndicatorSettingsFit(t *testing.T) {
 	a.openIndicator(a.indicators[0].ID)
 	tt.Frame()
 	tt.Frame()
+	click(t, tt, "样式")
 	panel := findBounds(t, tt, "MA 设置")
 	style := findBounds(t, tt, "MA线色")
 	footer := findBounds(t, tt, "确认")
@@ -337,6 +345,7 @@ func TestIndicatorSettings(t *testing.T) {
 			tt.Type(string(ch))
 			tt.Frame()
 		}
+		click(t, tt, "样式")
 		click(t, tt, "线宽 3")
 	}
 	edit()
@@ -364,6 +373,68 @@ func TestIndicatorSettings(t *testing.T) {
 	}
 	if _, ok := tt.Find("MA 30"); !ok {
 		t.Fatal("the legend does not read MA 30")
+	}
+}
+
+// The settings are three tabs as TradingView's: 输入 the parameters and
+// where they come from, 样式 the plots' lines, 可见性 what of them shows.
+// Switching tabs keeps what was set; 取消 puts all of it back.
+func TestIndicatorSettingsTabs(t *testing.T) {
+	a := withIndicators("ma")
+	tt := newTester(a, true)
+	ma := &a.indicators[0]
+	kind := kindOfMust(t, "ma")
+	hoverRow(t, tt, "MA 5")
+	click(t, tt, "指标设置")
+	if !a.indDialog || a.indTab != 0 {
+		t.Fatalf("settings opened on tab %d", a.indTab)
+	}
+	for _, tab := range []string{"输入", "样式", "可见性"} {
+		if !tt.HasText(tab) {
+			t.Fatalf("no %s tab; texts=%v", tab, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find("MA 周期"); !ok {
+		t.Fatal("输入 does not show the parameters")
+	}
+	if _, ok := tt.Find("MA 源"); !ok {
+		t.Fatal("输入 does not show the source")
+	}
+	if _, ok := tt.Find("线宽 1"); ok {
+		t.Fatal("the 线宽 buttons show on 输入")
+	}
+	if tt.HasText("参与价格轴自动缩放") {
+		t.Fatal("可见性's switches show on 输入")
+	}
+	click(t, tt, "样式")
+	if _, ok := tt.Find("线宽 1"); !ok {
+		t.Fatal("样式 does not show the line width buttons")
+	}
+	if tt.HasText("MA 周期") {
+		t.Fatal("输入's fields show on 样式")
+	}
+	click(t, tt, "线宽 3")
+	if ma.Widths[0] != 3 {
+		t.Fatalf("线宽 3 left width %v", ma.Widths[0])
+	}
+	click(t, tt, "可见性")
+	if !tt.HasText("参与价格轴自动缩放") {
+		t.Fatal("可见性 does not show the scale switch")
+	}
+	if _, ok := tt.Find("显示 MA"); !ok {
+		t.Fatalf("可见性 does not list the MA plot; texts=%v", tt.Texts())
+	}
+	click(t, tt, "显示 MA")
+	if !ma.plotHidden(kind, 0) {
+		t.Fatal("unchecking MA on 可见性 did not hide the plot")
+	}
+	click(t, tt, "输入")
+	if _, ok := tt.Find("MA 周期"); !ok {
+		t.Fatal("back on 输入 the parameters are gone")
+	}
+	click(t, tt, "取消")
+	if a.indDialog || ma.Widths[0] != 1 || ma.plotHidden(kind, 0) {
+		t.Fatalf("after 取消: %+v, plot hidden %v", *ma, ma.plotHidden(kind, 0))
 	}
 }
 
@@ -761,6 +832,7 @@ plot(close, "Dots", color=#ff0000, style=plot.style_circles)
 	a.openIndicator(ind.ID)
 	tt.Frame()
 	tt.Frame()
+	click(t, tt, "样式")
 	if _, ok := tt.Find(lang.F("%s线型", "Dots")); ok {
 		t.Fatal("a plot of circles has a line style")
 	}
@@ -835,6 +907,7 @@ plot(close * 1.1, "Near")
 	a.openIndicator(far.ID)
 	tt.Frame()
 	tt.Frame()
+	click(t, tt, lang.T("可见性"))
 	click(t, tt, lang.T("参与价格轴自动缩放"))
 	click(t, tt, lang.T("确认"))
 	if !findInd(a, "pine:far").NoScale || findInd(a, "pine:near").NoScale {
