@@ -133,8 +133,13 @@ type Instrument struct {
 	Delay  time.Duration // how late Yahoo shows it
 	Rank   int           // its place among the most looked up (Popular), 1 first, 0 none
 	Future bool
-	Index  bool // an index (上证指数, VIX), found by its names as a future is
-	FX     bool // a currency pair, which Yahoo has with no volume
+	// Spot is a market OANDA or biquote quotes as a CFD or a pair: how long
+	// its trading day lasts, from Opens on its clock — 23 hours from 18:00 in
+	// New York for the CME's metals, index CFDs and energy, 21 from 01:00 in
+	// London for Brent, 18 for the LME's metals; 0, not one.
+	Spot  time.Duration
+	Index bool // an index (上证指数, VIX), found by its names as a future is
+	FX    bool // a currency pair, which Yahoo has with no volume
 }
 
 // The CME contracts OpenBar offers. Yahoo has the micro contracts' own trades
@@ -386,6 +391,15 @@ func (in Instrument) clock() *time.Location {
 func (in Instrument) SessionStart(t int64) int64 {
 	if IsCnFuture(in.ID) {
 		return in.cnSessionStart(t)
+	}
+	if in.Spot > 0 {
+		loc, opens := in.clock(), in.Opens
+		n := time.UnixMilli(t).In(loc)
+		s := time.Date(n.Year(), n.Month(), n.Day(), int(opens/time.Hour), int(opens%time.Hour/time.Minute), 0, 0, loc)
+		if n.Before(s) {
+			s = time.Date(n.Year(), n.Month(), n.Day()-1, int(opens/time.Hour), int(opens%time.Hour/time.Minute), 0, 0, loc)
+		}
+		return s.UnixMilli()
 	}
 	if !in.Future {
 		loc, opens := newYork, hm(9, 30)

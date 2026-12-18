@@ -911,7 +911,7 @@ var en = map[string]string{
 	"价格精度":       "Precision",
 	"时区":         "Time zone",
 	"一天的起点":      "Day starts at",
-	"自选和顶栏里币安交易对的涨跌幅从这个时刻的价格算起（搜索结果是 24 小时）；交易日分隔线也画在这个时刻，只在 1 天以下的周期画。美股、期货、A 股、港股跟昨收比，分隔线按各自的交易时段画，不看这里": "The changes of Binance pairs on the watchlist and the top bar count from the price at this time (the search's are 24 hours); session breaks are drawn at it too, on intervals under a day. US stocks, futures, A-shares and Hong Kong stocks compare with the previous close, and their breaks follow their own sessions",
+	"自选和顶栏里币安交易对的涨跌幅从这个时刻的价格算起（搜索结果是 24 小时）；交易日分隔线也画在这个时刻，只在 1 天以下的周期画。美股、期货、A 股、港股跟昨收比，分隔线按各自的交易时段画，不看这里；OANDA 和 biquote 的贵金属、指数 CFD、美油和天然气（以及 OANDA 的铜）按纽约 18:00 的交易时段画，布伦特原油（UKOIL、BCOUSD）和 biquote 的 LME 工业金属（铜、铝、锌、铅、镍）按伦敦 01:00 开盘画，货币对按各自日线的开盘时刻画（OANDA 是伦敦 0:00，biquote 是 UTC 0:00）": "The changes of Binance pairs on the watchlist and the top bar count from the price at this time (the search's are 24 hours); session breaks are drawn at it too, on intervals under a day. US stocks, futures, A-shares and Hong Kong stocks compare with the previous close, and their breaks follow their own sessions; precious metals, index CFDs, WTI and natural gas (and OANDA's copper) from OANDA and biquote follow New York's 18:00 session, Brent (UKOIL, BCOUSD) and biquote's LME metals (copper, aluminium, zinc, lead, nickel) open at 01:00 in London, and their currency pairs follow the open of their own daily bars (midnight in London for OANDA's, midnight UTC for biquote's)",
 	"图表左上角的图例":        "Legend in the top-left corner",
 	"商品名称和周期":         "Symbol name and interval",
 	"商品图标":            "Symbol logo",

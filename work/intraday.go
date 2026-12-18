@@ -113,7 +113,7 @@ func (a *application) loadIntraday() {
 				// How many minutes the day trades, as its first bar says: a day
 				// the evening before left no night has its day sessions alone,
 				// and no calendar is needed to know it.
-				if in, ok := market.InstrumentOf(sym); ok && len(bars) > 0 {
+				if in, ok := daySession(sym); ok && len(bars) > 0 {
 					m.minutes = dayMinutesOf(in, bars[0].T)
 				}
 				if err != nil {
@@ -173,13 +173,13 @@ func (a *application) intradayWheel(ev ui.ScrollEvent) bool {
 // opens belongs to its day. Binance and the currency pairs trade round the
 // clock.
 func dayWindow(sym string, t int64) (from, open, to int64, minutes int) {
-	in, ok := market.InstrumentOf(sym)
+	in, ok := daySession(sym)
 	if !ok {
 		return t, t, t + 86_400_000, 1440
 	}
 	open = in.SessionStart(t)
 	from = open - 10*60_000
-	if in.FX {
+	if in.FX || in.Spot > 0 {
 		from = open
 	}
 	to = open + 86_400_000

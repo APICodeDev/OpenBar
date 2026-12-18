@@ -124,6 +124,43 @@ func TestDayLines(t *testing.T) {
 	}
 }
 
+// Gold and silver quoted by OANDA or biquote keep the CME's hours: their day
+// begins at 18:00 in New York, 7 in the morning in Shanghai in winter, where
+// their hourly bars break for an hour — not at midnight UTC, 8 there.
+func TestMetalDayLines(t *testing.T) {
+	sh, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sym := range []string{"Biquote:XAUUSD", "BQ:XAUUSD", "Oanda:XAUUSD", "Oanda:XAGUSD", "Biquote:XAGUSD"} {
+		a := testApp()
+		a.symbol = sym
+		a.set.Chart.Zone, a.set.Chart.BreakZone = "UTC", "utc"
+		// Three days of hourly bars, the 17:00 hour in New York left out as
+		// the feed leaves it.
+		var bars []market.Bar
+		for h := time.Date(2026, 12, 14, 0, 0, 0, 0, ny); h.Before(time.Date(2026, 12, 17, 0, 0, 0, 0, ny)); h = h.Add(time.Hour) {
+			if h.Hour() != 17 {
+				bars = append(bars, market.Bar{T: h.UnixMilli()})
+			}
+		}
+		got := dayBreaks(bars, 0, len(bars)-1, 3_600_000, a.dayOf())
+		if len(got) != 3 {
+			t.Fatalf("%s: day breaks %v", sym, got)
+		}
+		for k, b := range got {
+			at := time.UnixMilli(bars[b.i].T).In(sh)
+			if b.frac != 0 || at.Hour() != 7 || at.Minute() != 0 || at.Day() != 15+k {
+				t.Errorf("%s: day break %d at %s, want 07:00 in Shanghai on the %d", sym, k, at, 15+k)
+			}
+		}
+	}
+}
+
 // The settings: the lines on with their color, style and width, and when
 // a day begins, as the dialog sets them: beside the time zone, lines or
 // none, since the watchlist's moves count from it too.
@@ -141,5 +178,153 @@ func TestDayLineSettings(t *testing.T) {
 	click(t, tt, "确认")
 	if st := a.set.Chart; !st.Breaks || st.BreakWidth != 3 || st.BreakZone != "utc" {
 		t.Fatalf("after 确认: on %v, width %d, day from %q", st.Breaks, st.BreakWidth, st.BreakZone)
+	}
+}
+
+// The index CFDs OANDA and biquote quote keep the metals' CME hours, their
+// days cut at 18:00 in New York, and the currency pairs trade round the
+// clock, their day at the midnight their feed's daily bars open at: London
+// for OANDA's, UTC for biquote's, DXY with them.
+func TestSpotDayLines(t *testing.T) {
+	sh, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sym := range []string{"Biquote:US30", "Biquote:USTEC", "Biquote:USTEC_X100", "Biquote:DE30", "Biquote:JP225", "Oanda:SPX500USD", "Oanda:DE30EUR", "Oanda:NAS100USD",
+		"Biquote:USOIL", "Biquote:XNGUSD", "Oanda:WTICOUSD", "Oanda:NATGASUSD", "Oanda:XCUUSD"} {
+		a := testApp()
+		a.symbol = sym
+		a.set.Chart.Zone, a.set.Chart.BreakZone = "UTC", "utc"
+		var bars []market.Bar
+		for h := time.Date(2026, 12, 14, 0, 0, 0, 0, ny); h.Before(time.Date(2026, 12, 17, 0, 0, 0, 0, ny)); h = h.Add(time.Hour) {
+			if h.Hour() != 17 {
+				bars = append(bars, market.Bar{T: h.UnixMilli()})
+			}
+		}
+		got := dayBreaks(bars, 0, len(bars)-1, 3_600_000, a.dayOf())
+		if len(got) != 3 {
+			t.Fatalf("%s: day breaks %v", sym, got)
+		}
+		for k, b := range got {
+			at := time.UnixMilli(bars[b.i].T).In(sh)
+			if b.frac != 0 || at.Hour() != 7 || at.Minute() != 0 || at.Day() != 15+k {
+				t.Errorf("%s: day break %d at %s, want 07:00 in Shanghai on the %d", sym, k, at, 15+k)
+			}
+		}
+	}
+
+	// Brent trades 01:00 to 22:00 in London, the LME's metals 01:00 to 19:00:
+	// their days open at 01:00 in London, 09:00 in Shanghai in winter.
+	for _, c := range []struct {
+		syms  []string
+		hours int
+	}{
+		{[]string{"Biquote:UKOIL", "Oanda:BCOUSD"}, 21},
+		{[]string{"Biquote:XCUUSD", "Biquote:XALUSD", "Biquote:XZNUSD", "Biquote:XPBUSD", "Biquote:XNIUSD"}, 18},
+	} {
+		for _, sym := range c.syms {
+			a := testApp()
+			a.symbol = sym
+			a.set.Chart.Zone, a.set.Chart.BreakZone = "UTC", "utc"
+			var bars []market.Bar
+			for d := 14; d <= 16; d++ {
+				for h := range c.hours {
+					bars = append(bars, market.Bar{T: time.Date(2026, 12, d, 1+h, 0, 0, 0, time.UTC).UnixMilli()})
+				}
+			}
+			got := dayBreaks(bars, 0, len(bars)-1, 3_600_000, a.dayOf())
+			if len(got) != 2 {
+				t.Fatalf("%s: day breaks %v", sym, got)
+			}
+			for k, b := range got {
+				at := time.UnixMilli(bars[b.i].T).In(sh)
+				if b.frac != 0 || at.Hour() != 9 || at.Minute() != 0 || at.Day() != 15+k {
+					t.Errorf("%s: day break %d at %s, want 09:00 in Shanghai on the %d", sym, k, at, 15+k)
+				}
+			}
+		}
+	}
+
+	london, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC).UnixMilli()
+	for _, c := range []struct {
+		sym string
+		loc *time.Location
+	}{
+		{"Oanda:EURUSD", london},
+		{"Oanda:GBPJPY", london},
+		{"Biquote:EURUSD", time.UTC},
+		{"Biquote:DXY", time.UTC},
+	} {
+		a := testApp()
+		a.symbol = c.sym
+		want := time.Date(2026, 12, 15, 0, 0, 0, 0, c.loc).UnixMilli()
+		if got := a.dayOf()(at); got != want {
+			t.Errorf("%s: day opens at %s, want %s", c.sym, time.UnixMilli(got).UTC(), time.UnixMilli(want).UTC())
+		}
+		if got := a.intradayDayOf()(at); got != want {
+			t.Errorf("%s: 分时 day opens at %s, want %s", c.sym, time.UnixMilli(got).UTC(), time.UnixMilli(want).UTC())
+		}
+		from, open, to, minutes := dayWindow(c.sym, at)
+		if open != want || from != open || to != open+86_400_000 || minutes != 1440 {
+			t.Errorf("%s: 分时 window %d %d %d, %d minutes", c.sym, from, open, to, minutes)
+		}
+		if got := intradaySlots(c.sym, at); got != 1440 {
+			t.Errorf("%s: %d 分时 slots, want 1440", c.sym, got)
+		}
+	}
+
+	open := time.Date(2026, 12, 14, 18, 0, 0, 0, ny).UnixMilli()
+	for _, sym := range []string{"Biquote:XAUUSD", "Biquote:US30", "Oanda:XAUUSD", "Oanda:SPX500USD"} {
+		a := testApp()
+		a.symbol = sym
+		if got := a.dayOf()(at); got != open {
+			t.Errorf("%s: day opens at %s, want %s", sym, time.UnixMilli(got).UTC(), time.UnixMilli(open).UTC())
+		}
+		if got := a.intradayDayOf()(at); got != open {
+			t.Errorf("%s: 分时 day opens at %s, want %s", sym, time.UnixMilli(got).UTC(), time.UnixMilli(open).UTC())
+		}
+		from, o, to, minutes := dayWindow(sym, at)
+		if o != open || from != open || to != open+86_400_000 || minutes != 1380 {
+			t.Errorf("%s: 分时 window %d %d %d, %d minutes", sym, from, o, to, minutes)
+		}
+		if got := intradaySlots(sym, at); got != 1380 {
+			t.Errorf("%s: %d 分时 slots, want 1380", sym, got)
+		}
+	}
+
+	// Brent's and the LME's days open at 01:00 in London, 01:00 UTC in
+	// winter, and run 21 and 18 hours.
+	londonOpen := time.Date(2026, 12, 15, 1, 0, 0, 0, time.UTC).UnixMilli()
+	for _, c := range []struct {
+		sym     string
+		minutes int
+	}{
+		{"Biquote:UKOIL", 1260}, {"Oanda:BCOUSD", 1260},
+		{"Biquote:XCUUSD", 1080}, {"Biquote:XALUSD", 1080}, {"Biquote:XZNUSD", 1080},
+		{"Biquote:XPBUSD", 1080}, {"Biquote:XNIUSD", 1080},
+	} {
+		a := testApp()
+		a.symbol = c.sym
+		if got := a.dayOf()(at); got != londonOpen {
+			t.Errorf("%s: day opens at %s, want %s", c.sym, time.UnixMilli(got).UTC(), time.UnixMilli(londonOpen).UTC())
+		}
+		if got := a.intradayDayOf()(at); got != londonOpen {
+			t.Errorf("%s: 分时 day opens at %s, want %s", c.sym, time.UnixMilli(got).UTC(), time.UnixMilli(londonOpen).UTC())
+		}
+		from, o, to, minutes := dayWindow(c.sym, at)
+		if o != londonOpen || from != londonOpen || to != londonOpen+86_400_000 || minutes != c.minutes {
+			t.Errorf("%s: 分时 window %d %d %d, %d minutes", c.sym, from, o, to, minutes)
+		}
+		if got := intradaySlots(c.sym, at); got != c.minutes {
+			t.Errorf("%s: %d 分时 slots, want %d", c.sym, got, c.minutes)
+		}
 	}
 }

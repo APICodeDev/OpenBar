@@ -154,7 +154,11 @@ func (o Oanda) Klines(ctx context.Context, symbol, interval string, end int64, l
 	if err != nil {
 		return nil, err
 	}
-	bars, err := o.candles(ctx, code, oandaGranularity[interval], end, min(limit, oandaPage))
+	in, _ := SpotSession(symbol)
+	if in.Spot == 0 || interval != "1d" {
+		in = Instrument{}
+	}
+	bars, err := o.candles(ctx, code, oandaGranularity[interval], end, min(limit, oandaPage), in)
 	if err != nil {
 		return nil, err
 	}
@@ -163,11 +167,18 @@ func (o Oanda) Klines(ctx context.Context, symbol, interval string, end int64, l
 
 // candles is up to count of code's bars of granularity opening at or before
 // end, oldest first, the newest when end is 0. Days and weeks open at London
-// midnight and on Monday, as the rest of OpenBar's forex does.
-func (o Oanda) candles(ctx context.Context, code, granularity string, end int64, count int) ([]Bar, error) {
+// midnight and on Monday, as the rest of OpenBar's forex does; a spot CFD's
+// day opens where its market does, at Opens on its clock: 18:00 in New York
+// for the CME's metals, index CFDs and energy, 01:00 in London for Brent.
+// in is zero for every other market.
+func (o Oanda) candles(ctx context.Context, code, granularity string, end int64, count int, in Instrument) ([]Bar, error) {
 	q := url.Values{
 		"granularity": {granularity}, "count": {strconv.Itoa(count)}, "price": {"M"},
 		"dailyAlignment": {"0"}, "alignmentTimezone": {"Europe/London"}, "weeklyAlignment": {"Monday"},
+	}
+	if in.Spot > 0 {
+		q.Set("dailyAlignment", strconv.Itoa(int(in.Opens/time.Hour)))
+		q.Set("alignmentTimezone", in.clock().String())
 	}
 	if end > 0 {
 		q.Set("to", time.UnixMilli(end+1).UTC().Format(time.RFC3339Nano))
@@ -267,6 +278,7 @@ func (o Oanda) ticks(ctx context.Context, symbol, interval string, fn func(Bar, 
 	if err != nil {
 		return err
 	}
+	in, _ := SpotSession(symbol)
 	iv, ok := ParseInterval(interval)
 	if !ok {
 		return fmt.Errorf("oanda: no %s bars", interval)
@@ -301,7 +313,11 @@ func (o Oanda) ticks(ctx context.Context, symbol, interval string, fn func(Bar, 
 		return Bar{}, false
 	}
 	return o.prices(ctx, []string{code}, func(_ string, mid float64, at int64) error {
-		if k := iv.bucket(at, london, false); !open || k != cur.T {
+		k := iv.bucket(at, london, false)
+		if in.Spot > 0 && interval == "1d" {
+			k = in.SessionStart(at) // a spot CFD's day opens where its market does
+		}
+		if !open || k != cur.T {
 			bars := newest()
 			if open {
 				closed := cur

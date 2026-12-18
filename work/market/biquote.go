@@ -103,6 +103,9 @@ func biquoteCode(id string) (string, error) {
 // Klines returns up to limit bars opening at or before end, as Binance.Klines,
 // made of biquote's own where it has none.
 func (b Biquote) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+	if g, ok := spotDay(symbol); ok && interval == "1d" {
+		return b.spotDays(ctx, symbol, g, end, limit)
+	}
 	if g, ok, err := groupingOf(interval, biquoteLengths, time.UTC); err != nil || ok {
 		if err != nil {
 			return nil, err
@@ -118,6 +121,41 @@ func (b Biquote) Klines(ctx context.Context, symbol, interval string, end int64,
 		return nil, err
 	}
 	return bars[max(len(bars)-limit, 0):], nil
+}
+
+// spotDays are a metal's or an index CFD's days: biquote's own open at
+// midnight UTC and it aligns no other way, so the days its hours still hold
+// are cut at 18:00 in New York, where its market opens, and the older ones
+// stay as biquote has them, its hours not reaching back that far.
+func (b Biquote) spotDays(ctx context.Context, symbol string, g grouping, end int64, limit int) ([]Bar, error) {
+	recent, err := g.klines(ctx, b, symbol, end, limit, biquotePage)
+	if err != nil {
+		return nil, err
+	}
+	if len(recent) >= limit {
+		return recent[len(recent)-limit:], nil
+	}
+	code, err := biquoteCode(symbol)
+	if err != nil {
+		return nil, err
+	}
+	old, err := b.ohlc(ctx, code, "1d", end, limit+len(recent)+1)
+	if err != nil {
+		return nil, err
+	}
+	if len(recent) > 0 {
+		// biquote's own day bars open at midnight UTC and cover the calendar
+		// day; a day of them is dropped once most of it lies in the first day
+		// cut from the hours. Gold's first session from 23:00Z overlaps the
+		// calendar day before it by one hour only, and that day is a trading
+		// day of its own.
+		cut := recent[0].T - 12*time.Hour.Milliseconds()
+		old = slices.DeleteFunc(old, func(x Bar) bool { return x.T > cut })
+	}
+	if need := limit - len(recent); len(old) > need {
+		old = old[len(old)-need:]
+	}
+	return append(old, recent...), nil
 }
 
 // ohlc is up to limit of code's bars of interval opening at or before end

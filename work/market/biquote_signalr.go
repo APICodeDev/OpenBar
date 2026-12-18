@@ -335,6 +335,9 @@ func (b Biquote) Watch(ctx context.Context, symbols []string, fn func(Ticker)) e
 // is the open bar's close, its high and its low, and the first tick of a new
 // window closes the bar before it, as biquote's own candles close.
 func (b Biquote) Stream(ctx context.Context, symbol, interval string, fn func(bar Bar, closed bool, at int64)) error {
+	if g, ok := spotDay(symbol); ok && interval == "1d" {
+		return g.stream(ctx, b, symbol, fn) // the day's hours from 18:00 in New York
+	}
 	if g, ok, err := groupingOf(interval, biquoteLengths, time.UTC); err != nil || ok {
 		if err != nil {
 			return err

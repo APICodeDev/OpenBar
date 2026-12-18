@@ -265,3 +265,41 @@ func TestOandaOldPrefix(t *testing.T) {
 		t.Fatalf("%q, %v", code, err)
 	}
 }
+
+// A spot CFD's daily bars are aligned where its market opens: 18:00 in New
+// York for the CME's metals, index CFDs and energy (WTI, natural gas, and
+// OANDA's copper); 01:00 in London for Brent; a currency pair's at midnight
+// in London, as before.
+func TestOandaSpotDailyAlignment(t *testing.T) {
+	seen := map[string]string{}
+	mux := http.NewServeMux()
+	serve := func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		seen[strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v3/instruments/"), "/candles")] = q.Get("granularity") + " " + q.Get("dailyAlignment") + " " + q.Get("alignmentTimezone")
+		fmt.Fprint(w, `{"candles":[{"time":"2026-12-17T23:00:00Z","volume":1,"complete":true,"mid":{"o":"1","h":"2","l":"1","c":"1"}}]}`)
+	}
+	for _, code := range []string{"XAU_USD", "SPX500_USD", "EUR_USD", "WTICO_USD", "NATGAS_USD", "XCU_USD", "BCO_USD"} {
+		mux.HandleFunc("/v3/instruments/"+code+"/candles", serve)
+	}
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	o := oandaClient(srv)
+	for _, sym := range []string{"Oanda:XAUUSD", "Oanda:SPX500USD", "Oanda:EURUSD", "Oanda:WTICOUSD", "Oanda:NATGASUSD", "Oanda:XCUUSD", "Oanda:BCOUSD"} {
+		if _, err := o.Klines(context.Background(), sym, "1d", 0, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for code, want := range map[string]string{
+		"XAU_USD":    "D 18 America/New_York",
+		"SPX500_USD": "D 18 America/New_York",
+		"EUR_USD":    "D 0 Europe/London",
+		"WTICO_USD":  "D 18 America/New_York",
+		"NATGAS_USD": "D 18 America/New_York",
+		"XCU_USD":    "D 18 America/New_York",
+		"BCO_USD":    "D 1 Europe/London",
+	} {
+		if got := seen[code]; got != want {
+			t.Errorf("%s daily bars: %q, want %q", code, got, want)
+		}
+	}
+}
