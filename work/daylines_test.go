@@ -220,7 +220,7 @@ func TestSpotDayLines(t *testing.T) {
 	// Brent trades 01:00 to 22:00 in London, the LME's metals 01:00 to 19:00:
 	// their days open at 01:00 in London, 09:00 in Shanghai in winter.
 	for _, c := range []struct {
-		syms []string
+		syms  []string
 		hours int
 	}{
 		{[]string{"Biquote:UKOIL", "Oanda:BCOUSD"}, 21},

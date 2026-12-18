@@ -137,9 +137,9 @@ type Instrument struct {
 	// its trading day lasts, from Opens on its clock — 23 hours from 18:00 in
 	// New York for the CME's metals, index CFDs and energy, 21 from 01:00 in
 	// London for Brent, 18 for the LME's metals; 0, not one.
-	Spot time.Duration
-	Index  bool // an index (上证指数, VIX), found by its names as a future is
-	FX     bool // a currency pair, which Yahoo has with no volume
+	Spot  time.Duration
+	Index bool // an index (上证指数, VIX), found by its names as a future is
+	FX    bool // a currency pair, which Yahoo has with no volume
 }
 
 // The CME contracts OpenBar offers. Yahoo has the micro contracts' own trades
