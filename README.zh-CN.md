@@ -138,7 +138,7 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 
 ## OpenBar 与 TradingView 桌面版对比
 
-| 对比维度 | OpenBar（v0.19.1） | TradingView 桌面版（免费档） |
+| 对比维度 | OpenBar（v0.20.0） | TradingView 桌面版（免费档） |
 |---|---|---|
 | **底层架构与体积** | Go + MyGo 原生编译（DMG 5.5 MB / ZIP 7.2 MB） | Electron / Chromium 封装，体积与内存占用较大 |
 | **账号与订阅费用** | MIT 开源免费，看图免登录、免 API Key、无广告 | 需注册账号，多项核心功能需按月付费订阅 |
@@ -170,10 +170,10 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 
 ## 下载安装与快速开始
 
-到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.19.1`）：
+到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.0`）：
 
-- **macOS 12 及以上（Apple 芯片）**：下载 `OpenBar-v0.19.1-macos-arm64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
-- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.19.1-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
+- **macOS 12 及以上（Apple 芯片）**：下载 `OpenBar-v0.20.0-macos-arm64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
+- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.0-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
 - **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 版面 › 语言」可手动改）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
 
 ### 从源码编译
@@ -363,9 +363,9 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 图标母版位于 [docs/icon.svg](docs/icon.svg) 与 [docs/icon-macos.svg](docs/icon-macos.svg)。改版本或图标后重新生成两份 `.syso`：
 
 ```powershell
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.19.1 --file-version 0.19.1 --original-filename OpenBar.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.0 --file-version 0.20.0 --original-filename OpenBar.exe
 cd cmd/candleshim
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.19.1 --file-version 0.19.1 --original-filename Candle.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.0 --file-version 0.20.0 --original-filename Candle.exe
 ```
 
 重新生成 macOS 图标：
@@ -388,18 +388,18 @@ go run tools/macicon.go docs/icon-macos.svg work/assets/icon-macos.png
 3. 生成或编辑 [`CHANGELOG.md`](CHANGELOG.md) 顶部的 `## <版本>` 说明：
 
    ```sh
-   openbar-release changelog 0.19.1
+   openbar-release changelog 0.20.0
    ```
 
 4. 一键测试、改版本号、提交打 tag 并发布：
 
    ```sh
    # 本机全并行签名构建 + 并发上传（私钥不出本机）
-   openbar-release cut 0.19.1 -mode local
+   openbar-release cut 0.20.0 -mode local
 
    # 或仅推送 tag，由 GitHub Actions (.github/workflows/release.yml) 双端并行构建发布
    # （需先在仓库 Secrets 配置 MYGO_UPDATER_PRIVATE_KEY）
-   openbar-release cut 0.19.1 -mode tag
+   openbar-release cut 0.20.0 -mode tag
    ```
 
 分步调用同样支持：`openbar-release bump <版本>`、`openbar-release build`、`openbar-release upload -publish`。私钥默认读取 `$HOME/Library/Application Support/mygo/update-keys/Candle/mygo-update.key`（权限 600，绝不提交到仓库），也可通过 `MYGO_UPDATER_PRIVATE_KEY` 传入；公钥配置在 `work/mygo.json` 的 `updates.publicKey`。
