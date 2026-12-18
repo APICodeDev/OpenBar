@@ -970,6 +970,51 @@ if barstate.islast
 	}
 }
 
+// A shape's color and location set in 样式 move and recolor it on the chart;
+// a bar the script gives na stays empty, as TradingView keeps it.
+func TestCustomIndicatorShapeOverrides(t *testing.T) {
+	a, dir := customApp(t)
+	files, _ := readScripts(dir, nil)
+	write(t, filepath.Join(dir, "Shape Override Test.pine"), `//@version=6
+indicator("Shape Override Test", overlay = true)
+plotshape(bar_index == last_bar_index - 70 or bar_index == last_bar_index - 50, "Dot", shape.square, location.top, bar_index == last_bar_index - 50 ? na : color.rgb(255, 0, 255), size = size.large)
+`)
+	files, _ = readScripts(dir, files)
+	a.takeScripts(files, false)
+	ind := findInd(a, "pine:Shape Override Test")
+	if ind == nil {
+		t.Fatalf("not on the chart: %+v", a.indicators)
+	}
+	tt := newTester(a, true)
+	m := a.mapper()
+	last := len(m.bars) - 1
+	top, bottom := int(chartTop(a)), int(chartTop(a)+a.plotH)
+	// Whether bar i has want in the strip at the plot's top, or its bottom.
+	at := func(i int, upper bool, want color.RGBA) bool {
+		x, _ := win(a, m.v.x(i, m.w, len(m.bars)), 0)
+		y0, y1 := top, top+60
+		if !upper {
+			y0, y1 = bottom-60, bottom
+		}
+		return findColor(tt.Image(), int(x)-4, y0, int(x)+4, y1, want) >= 0
+	}
+	magenta, blue := color.RGBA{255, 0, 255, 255}, color.RGBA{0, 0, 255, 255}
+	tt.Frame()
+	if !at(last-70, true, magenta) || at(last-50, true, magenta) {
+		t.Fatal("the script's own shape is not at the top in magenta, or its na bar is drawn")
+	}
+	ind.setShapeColor(0, hexColor{R: 0, G: 0, B: 255, A: 255})
+	ind.setShapeLoc(0, pine.LocBottom)
+	a.cell.repaintData()
+	tt.Frame()
+	if at(last-70, true, magenta) || !at(last-70, false, blue) {
+		t.Fatal("the shape did not move to the bottom in the color set for it")
+	}
+	if at(last-50, false, blue) {
+		t.Fatal("the color set for the shape drew the bar the script gives na")
+	}
+}
+
 func TestCustomIndicatorAlertsConditionAndPlotCross(t *testing.T) {
 	a, _ := customApp(t)
 	var desk []string

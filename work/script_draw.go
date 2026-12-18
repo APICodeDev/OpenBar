@@ -1529,11 +1529,11 @@ func drawShapes(cv canvas, ind *indicator, s *series, j int, sh pine.Shape) {
 			continue
 		}
 		c, ok := toColor(cols[i])
-		if ind != nil && j < len(ind.ShapeColors) && ind.ShapeColors[j].set() {
-			c, ok = mygostyle.Color(ind.ShapeColors[j]), true
-		}
 		if !ok {
-			continue
+			continue // na: the script leaves this bar unmarked
+		}
+		if ind != nil && j < len(ind.ShapeColors) && ind.ShapeColors[j].set() {
+			c = mygostyle.Color(ind.ShapeColors[j])
 		}
 		textCol := shapeText
 		if tc, ok := toColor(vm.ShapeTextCols[j][i]); ok {
