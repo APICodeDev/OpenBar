@@ -114,9 +114,17 @@ type grouping struct {
 	loc      *time.Location
 	shift    int64
 	weekdays bool
+	// session, when set, is when a bar's day began (a metal's at 18:00 in
+	// New York): bars group by it, and each group opens there.
+	session func(int64) int64
 }
 
-func (g grouping) key(t int64) int64 { return g.iv.bucket(t+g.shift, g.loc, g.weekdays) }
+func (g grouping) key(t int64) int64 {
+	if g.session != nil {
+		return g.session(t)
+	}
+	return g.iv.bucket(t+g.shift, g.loc, g.weekdays)
+}
 
 // groupingOf is how a feed with bars of natives makes bars of key: n of the
 // longest of them that divides it. False for one of natives.
@@ -165,7 +173,7 @@ func (g grouping) group(bars []Bar) []Bar {
 			continue
 		}
 		key = k
-		if g.iv.Intraday() {
+		if g.iv.Intraday() || g.session != nil {
 			b.T = k
 		}
 		out = append(out, b)
@@ -194,7 +202,7 @@ func (g grouping) klines(ctx context.Context, f Feed, symbol string, end int64, 
 		end = got[0].T - 1
 	}
 	bars := g.group(src)
-	if len(bars) > 0 && (more || g.iv.Intraday() && bars[0].T < src[0].T) {
+	if len(bars) > 0 && (more || (g.iv.Intraday() || g.session != nil) && bars[0].T < src[0].T) {
 		bars = bars[1:]
 	}
 	return bars[max(len(bars)-limit, 0):], nil

@@ -2007,15 +2007,26 @@ func (a *application) delay() time.Duration {
 
 // dayOf is when the day holding a time began, for the day lines: a stock's
 // or a future's session (9:30 or 18:00 the evening before, New York time),
-// a pair's midnight as the settings say.
+// a metal's quoted by OANDA or biquote (18:00 in New York too), a pair's
+// midnight as the settings say.
 func (a *application) dayOf() func(int64) int64 {
 	if a.interval == intradayKey {
 		return a.intradayDayOf() // 分时's day is the one its bars are of
 	}
-	if in, ok := market.InstrumentOf(a.symbol); ok {
+	if in, ok := daySession(a.symbol); ok {
 		return in.SessionStart
 	}
 	return midnights(a.set.Chart.breakLoc())
+}
+
+// daySession is the market's session, for the day lines and 分时: the
+// exchanges OpenBar knows, and the metals, index CFDs and pairs OANDA and
+// biquote quote.
+func daySession(sym string) (market.Instrument, bool) {
+	if in, ok := market.InstrumentOf(sym); ok {
+		return in, true
+	}
+	return market.SpotSession(sym)
 }
 
 // perpKind is what a perpetual is: 永续, or for one on a stock or gold,

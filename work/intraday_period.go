@@ -85,7 +85,7 @@ func intradayAvgs(bars []market.Bar, day func(int64) int64) []float64 {
 // lines may begin a day elsewhere, where the settings say; the minutes of a
 // day are the ones the day's candle holds, and the dialog reads them so.
 func (a *application) intradayDayOf() func(int64) int64 {
-	if in, ok := market.InstrumentOf(a.symbol); ok {
+	if in, ok := daySession(a.symbol); ok {
 		return in.SessionStart
 	}
 	return midnights(time.UTC)
@@ -174,7 +174,7 @@ func (a *application) intradayFit(w float32, bars []market.Bar) {
 // at trades, as the dialog counts them: the instrument's own, and a day's for
 // a market whose session is unknown — a pair trades round the clock.
 func intradaySlots(sym string, at int64) int {
-	if in, ok := market.InstrumentOf(sym); ok {
+	if in, ok := daySession(sym); ok {
 		if m := dayMinutesOf(in, at); m > 0 {
 			return m
 		}

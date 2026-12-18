@@ -266,6 +266,8 @@ func (in Instrument) sessions() []session {
 	switch {
 	case IsCnFuture(in.ID):
 		return in.cnSessions()
+	case in.Spot > 0:
+		return []session{{in.Opens, in.Opens + in.Spot}}
 	case in.FX:
 		return []session{{0, 24 * time.Hour}}
 	case in.Loc == shanghai:
@@ -284,7 +286,7 @@ func (in Instrument) sessions() []session {
 // Kong's 330, a US stock's regular 390, a currency pair's 1440; 0 where
 // OpenBar does not know it.
 func (in Instrument) Minutes() int {
-	if in.Loc == nil && !in.Future && !in.Index {
+	if in.Loc == nil && !in.Future && !in.Index && in.Spot == 0 {
 		return 390
 	}
 	var d time.Duration
