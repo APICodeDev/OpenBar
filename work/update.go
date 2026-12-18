@@ -248,7 +248,7 @@ func (a *application) openAbout() {
 func (a *application) aboutPage(t *ui.Theme, k palette) {
 	u := &a.upd
 	section(t, "OpenBar")
-	infoRow(t, lang.F("版本 %s", appVersion()), lang.T("照着 TradingView 做的 K 线图，行情来自 Binance、Bybit、MEXC、Bitget、Hyperliquid、Yahoo，以及 Yahoo 不可用时的新浪 / Naver / Cboe 备用源。和 TradingView、Binance、Bybit、MEXC、Bitget、Hyperliquid、Yahoo 都没有关系，也不构成任何投资建议"), func() {
+	infoRow(t, lang.F("版本 %s", appVersion()), lang.T("照着 TradingView 做的 K 线图，行情来自 Binance、Bybit、MEXC、Bitget、Hyperliquid、Bitstamp、Yahoo，以及 Yahoo 不可用时的新浪 / Naver / Cboe 备用源。和 TradingView、Binance、Bybit、MEXC、Bitget、Hyperliquid、Bitstamp、Yahoo 都没有关系，也不构成任何投资建议"), func() {
 		ui.Link("GitHub", "https://github.com/margbug01/OpenBar")
 	})
 	section(t, "更新")

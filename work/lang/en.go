@@ -1006,7 +1006,7 @@ var en = map[string]string{
 	"连不上 GitHub，看看网络或系统代理": "Cannot reach GitHub: check the network or the system proxy",
 	"开发版":   "development build",
 	"版本 %s": "Version %s",
-	"照着 TradingView 做的 K 线图，行情来自 Binance、Bybit、MEXC、Bitget、Hyperliquid、Yahoo，以及 Yahoo 不可用时的新浪 / Naver / Cboe 备用源。和 TradingView、Binance、Bybit、MEXC、Bitget、Hyperliquid、Yahoo 都没有关系，也不构成任何投资建议": "A candlestick chart after TradingView's, with prices from Binance, Bybit, MEXC, Bitget, Hyperliquid and Yahoo, with Sina / Naver / Cboe as backups when Yahoo is unavailable. Not affiliated with TradingView, Binance, Bybit, MEXC, Bitget, Hyperliquid or Yahoo, and not investment advice",
+	"照着 TradingView 做的 K 线图，行情来自 Binance、Bybit、MEXC、Bitget、Hyperliquid、Bitstamp、Yahoo，以及 Yahoo 不可用时的新浪 / Naver / Cboe 备用源。和 TradingView、Binance、Bybit、MEXC、Bitget、Hyperliquid、Bitstamp、Yahoo 都没有关系，也不构成任何投资建议": "A candlestick chart after TradingView's, with prices from Binance, Bybit, MEXC, Bitget, Hyperliquid, Bitstamp and Yahoo, with Sina / Naver / Cboe as backups when Yahoo is unavailable. Not affiliated with TradingView, Binance, Bybit, MEXC, Bitget, Hyperliquid, Bitstamp or Yahoo, and not investment advice",
 	"这一份不能自己更新": "This copy cannot update itself",
 	"自己编译的，或者放在没有写入权限的地方（比如还在 dmg 里）。新版本到 GitHub 下载": "It was built from source, or sits where it may not write (still in the dmg, say). Download new versions from GitHub",
 	"打开下载页":   "Open the downloads page",

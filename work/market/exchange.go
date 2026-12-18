@@ -29,6 +29,7 @@ var (
 	_ Crypto = MexcPerp{}
 	_ Crypto = Bitget{}
 	_ Crypto = Hyperliquid{}
+	_ Crypto = Bitstamp{}
 	_ Funder = Perp{}
 	_ Funder = Bybit{}
 	_ Funder = MexcPerp{}
@@ -56,6 +57,7 @@ var Exchanges = []Exchange{
 	{mexcPrefix, "MEXC", func(c *http.Client) Crypto { return Mexc{HTTP: c} }, func(c *http.Client) Crypto { return MexcPerp{HTTP: c} }},
 	{bitgetPrefix, "Bitget", func(c *http.Client) Crypto { return Bitget{HTTP: c, Market: "spot"} }, func(c *http.Client) Crypto { return Bitget{HTTP: c, Market: "USDT-FUTURES"} }},
 	{hyperliquidPrefix, "Hyperliquid", nil, func(c *http.Client) Crypto { return Hyperliquid{HTTP: c} }},
+	{bitstampPrefix, "Bitstamp", func(c *http.Client) Crypto { return Bitstamp{HTTP: c} }, func(c *http.Client) Crypto { return Bitstamp{HTTP: c, Perp: true} }},
 }
 
 // ExchangeOf is the exchange a crypto market is on; false for a future's,
