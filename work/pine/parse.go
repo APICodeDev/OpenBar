@@ -395,16 +395,14 @@ func (p *parser) stmt(level int) (stmt, error) {
 		return nil, errAt(p.peek(), "声明变量要写成 名字 = 值")
 	}
 	p.ti = save
-	if p.peek().kind == tkIdent {
-		if op := p.peekAt(1); op.kind == tkOp && (op.text == ":=" || len(op.text) == 2 && op.text[1] == '=' && strings.Contains("+-*/%", op.text[:1])) {
-			name := p.next()
-			p.next()
-			x, err := p.stmtValue(level)
-			if err != nil {
-				return nil, err
-			}
-			return &assignS{t: name, name: name.text, op: op.text, x: x}, nil
+	if p.atReassign() {
+		name := p.next()
+		op := p.next()
+		x, err := p.stmtValue(level)
+		if err != nil {
+			return nil, err
 		}
+		return &assignS{t: name, name: name.text, op: op.text, x: x}, nil
 	}
 	x, err := p.expr()
 	if err != nil {
@@ -441,6 +439,13 @@ func (p *parser) stmtDone() error {
 		return nil
 	}
 	return p.lineDone()
+}
+
+// atReassign reports whether the parser is at a name and := or one of
+// += -= *= /= %=.
+func (p *parser) atReassign() bool {
+	op := p.peekAt(1)
+	return p.peek().kind == tkIdent && op.kind == tkOp && (op.text == ":=" || len(op.text) == 2 && op.text[1] == '=' && strings.Contains("+-*/%", op.text[:1]))
 }
 
 // valueExpr is what follows = or :=: an expression, or an if or a switch
@@ -495,6 +500,14 @@ func (p *parser) blockExpr(level int) (expr, error) {
 					return nil, err
 				}
 				c.body = body
+			} else if p.atReassign() {
+				// "a" => x := 1, as TradingView takes it: the arm's one line
+				// a reassignment.
+				s, err := p.stmt(level + 1)
+				if err != nil {
+					return nil, err
+				}
+				c.body = []stmt{s}
 			} else {
 				x, err := p.valueExpr(level + 1)
 				if err != nil {

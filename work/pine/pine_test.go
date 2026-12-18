@@ -192,6 +192,27 @@ plot(math.round(2.345, 2))
 	checkPlot(t, m, 12, 2.35)
 }
 
+// A switch arm on one line may reassign, as TradingView allows:
+// "a" => x := 1, and with += and the other compound operators.
+func TestSwitchArmReassigns(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("x")
+mode = input.string("pct", "Mode", options = ["pct", "abs"])
+dist = 0.0
+switch mode
+    "pct" => dist := close * 10
+    "abs" => dist := 1
+w = 1.0
+switch
+    close > 2 => w += close
+    => w -= 1
+plot(dist)
+plot(w)
+`, closes(1, 3, 5))
+	checkPlot(t, m, 0, 10, 30, 50)
+	checkPlot(t, m, 1, 0, 4, 6)
+}
+
 // Each call of a function keeps its own history: two moving averages in one
 // function, called twice, are four.
 func TestCallsKeepTheirOwnState(t *testing.T) {
