@@ -262,8 +262,10 @@ func TestBiquoteSpotDays(t *testing.T) {
 		at int64
 		j  int
 	}{
-		{time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC).UnixMilli(), 0},
-		{time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC).UnixMilli(), 6},
+		{time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC).UnixMilli(), 0},
+		// The day before the hours stays: the session from 23:00Z on the
+		// 15th overlaps it by one hour only.
+		{time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC).UnixMilli(), 6},
 		{time.Date(2026, 12, 15, 18, 0, 0, 0, ny).UnixMilli(), 7},
 		{time.Date(2026, 12, 16, 18, 0, 0, 0, ny).UnixMilli(), 8},
 		{time.Date(2026, 12, 17, 18, 0, 0, 0, ny).UnixMilli(), 9},

@@ -145,9 +145,11 @@ func (b Biquote) spotDays(ctx context.Context, symbol string, g grouping, end in
 	}
 	if len(recent) > 0 {
 		// biquote's own day bars open at midnight UTC and cover the calendar
-		// day; a day of them is dropped whole once it touches the first day
-		// cut from the hours.
-		cut := recent[0].T - 24*time.Hour.Milliseconds()
+		// day; a day of them is dropped once most of it lies in the first day
+		// cut from the hours. Gold's first session from 23:00Z overlaps the
+		// calendar day before it by one hour only, and that day is a trading
+		// day of its own.
+		cut := recent[0].T - 12*time.Hour.Milliseconds()
 		old = slices.DeleteFunc(old, func(x Bar) bool { return x.T > cut })
 	}
 	if need := limit - len(recent); len(old) > need {
