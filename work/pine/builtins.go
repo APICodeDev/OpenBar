@@ -1135,8 +1135,14 @@ func (c *compiler) pivot(a []cx, x *callX, def string, sign float64) (cx, error)
 		if math.IsNaN(p) {
 			return nan
 		}
+		// As TradingView: a value equal to one on its left is still a
+		// pivot, one equal to a value on its right is not, so of equal
+		// highs (or lows) the newest is the pivot.
 		for j, v := range w {
-			if j != l && (math.IsNaN(v) || (p-v)*sign <= 0) {
+			if j == l {
+				continue
+			}
+			if d := (p - v) * sign; math.IsNaN(v) || d < 0 || d == 0 && j > l {
 				return nan
 			}
 		}

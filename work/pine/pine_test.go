@@ -240,7 +240,7 @@ plot(ta.rising(close, 1) ? 1 : 0)
 	// The newest of equal highs: 9, 9 at bars 4 and 5.
 	checkPlot(t, m, 3, na, na, 0, -1, 0, 0, -1)
 	checkPlot(t, m, 4, na, na, -1, -2, -1, -2, 0)
-	checkPlot(t, m, 5, na, na, na, 8, na, na, na)
+	checkPlot(t, m, 5, na, na, na, 8, na, na, 9) // the newer of the equal 9s
 	checkPlot(t, m, 6, 0, 0, 1, 0, 1, 0, 0)
 	checkPlot(t, m, 7, na, na, na, na, 0, 0, 1)
 	checkPlot(t, m, 8, na, 1, 1, 1, 1, 1, 6)
@@ -252,6 +252,20 @@ plot(ta.rising(close, 1) ? 1 : 0)
 	checkPlot(t, m, 12, na, (trs[0]+trs[1])/2, ((trs[0]+trs[1])/2+trs[2])/2)
 	checkPlot(t, m, 13, na, -40, 100*5/3.0)
 	checkPlot(t, m, 14, 0, 0, 1, 0, 1, 0, 0)
+}
+
+// Of equal highs (or lows) in a pivot's window, TradingView takes the newest:
+// a tie with a bar on the left is still a pivot, one with a bar on the right
+// is not.
+func TestPivotTies(t *testing.T) {
+	_, m := run(t, `indicator("x")
+plot(ta.pivothigh(close, 1, 1))
+plot(ta.pivotlow(close, 1, 1))
+plot(ta.pivothigh(close, 2, 2))
+`, closes(1, 5, 5, 2, 2, 4, 3, 1))
+	checkPlot(t, m, 0, na, na, na, 5, na, na, 4, na)
+	checkPlot(t, m, 1, na, na, na, na, na, 2, na, na)
+	checkPlot(t, m, 2, na, na, na, na, 5, na, na, 4)
 }
 
 // VWAP starts again with each trading day, and its bands are the standard
