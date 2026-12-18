@@ -294,7 +294,8 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 	if ind.NoStatusInputs {
 		param = ""
 	}
-	row := ui.Row().Key(fmt.Sprintf("ind-%d", id)).Style(mygostyle.Height(22), mygostyle.Padding(0, 4), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4)).
+	// MinWidth keeps a row without its name and values under the pointer, for its buttons.
+	row := ui.Row().Key(fmt.Sprintf("ind-%d", id)).Style(mygostyle.Height(22), mygostyle.MinWidth(30), mygostyle.Padding(0, 4), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4)).
 		Label(strings.TrimSpace(kind.short + " " + param))
 	if drag {
 		row.Drag(paneDrag{id}).Style(mygostyle.Cursor(mygostyle.CursorGrab)).Tooltip(lang.T("拖动可上下调整副图顺序"))
@@ -310,7 +311,15 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 		// The buttons go between the name (and strategy pill) and the values, as
 		// TradingView's: neither the name nor the clickable backtest pill moves
 		// away when the pointer hovers the row.
-		fixedText(ui.Span{Text: kind.short, Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.TextColor(name))}, span(" "+param, 12, t.TextMuted, 0)).Style(mygostyle.Margin(0, 4, 0, 0)).IgnoreInput(drag)
+		if st := a.set.Chart; st.IndTitles {
+			title := []ui.Span{{Text: kind.short, Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.TextColor(name))}}
+			// A script's inputs can run past the chart, taking the buttons after them
+			// along (#128): cut short, as TradingView's legend does.
+			if short := shorten(param, legendInputs); st.IndInputs && short != "" {
+				title = append(title, span(" "+short, 12, t.TextMuted, 0))
+			}
+			fixedText(title...).Style(mygostyle.Margin(0, 4, 0, 0)).IgnoreInput(drag)
+		}
 		var s *series
 		if !ind.Hidden && kind.broken == "" && kind.key != "vpvr" {
 			s = a.seriesFor(ind)
@@ -448,6 +457,10 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 		row.OnDragging(dragging.Set)
 	}
 }
+
+// legendInputs is how many characters of an indicator's inputs its legend
+// row shows.
+const legendInputs = 40
 
 // legendFold, under the rows of the indicators over the candles, folds
 // them away to leave the candles room, as TradingView's ^ does, and opens

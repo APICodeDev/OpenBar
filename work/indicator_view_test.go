@@ -1048,3 +1048,66 @@ func TestIndicatorStyleSwitches(t *testing.T) {
 		t.Fatalf("after 取消: NoLabels %v, plot hidden %v", ma.NoLabels, ma.plotHidden(kind, 0))
 	}
 }
+
+// A script's long inputs stop short in its legend row, its buttons on the
+// chart (#128); 指标输入 and 指标名称 in the settings take them and the name away,
+// the buttons still there on hover.
+func TestLegendLongInputsKeepButtons(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	var src strings.Builder
+	src.WriteString("//@version=6\nindicator(\"SMC\", overlay = true)\n")
+	for _, name := range "ABCDEFGH" {
+		src.WriteString(`m` + string(name) + ` = input.string("实体折线 (默认)", "` + string(name) + `", options = ["实体折线 (默认)", "影线判 Sweep"])` + "\n")
+	}
+	src.WriteString("len = input.int(14, \"Length\")\nplot(ta.sma(close, len), \"MA\")\n")
+	before := readClipboard
+	readClipboard = func() string { return src.String() }
+	t.Cleanup(func() { readClipboard = before })
+	click(t, tt, "指标")
+	click(t, tt, "我的脚本")
+	click(t, tt, "从剪贴板导入")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	ind := findInd(a, "pine:SMC")
+	if ind == nil {
+		t.Fatal("SMC was not imported")
+	}
+	label := "SMC " + ind.paramText()
+	edge := a.cell.chartEl.Bounds().X + a.cell.chartEl.Bounds().W - axisW
+	gear := func() ui.Rect {
+		t.Helper()
+		hoverRow(t, tt, label)
+		return findBounds(t, tt, "指标设置")
+	}
+	if g := gear(); g.X+g.W > edge {
+		t.Fatalf("指标设置 at %+v, past the chart's edge at %v", g, edge)
+	}
+	full := gear().X
+	shot(t, tt, "legend-long-inputs")
+
+	legendSettings := func() {
+		t.Helper()
+		tt.MoveTo(testPoint(1000, 600))
+		openSettings(t, tt, "图表")
+		r := findBounds(t, tt, "开高低收")
+		tt.Scroll(testPoint(r.X+r.W/2, r.Y), 0, 600)
+		tt.Frame()
+	}
+	legendSettings()
+	shot(t, tt, "legend-settings")
+	click(t, tt, "指标输入")
+	click(t, tt, "确认")
+	named := gear().X
+	if a.set.Chart.IndInputs || named >= full-50 {
+		t.Fatalf("without 指标输入 指标设置 is at x %v, %v with them", named, full)
+	}
+	legendSettings()
+	click(t, tt, "指标名称")
+	click(t, tt, "确认")
+	x := gear().X
+	shot(t, tt, "legend-no-title")
+	if a.set.Chart.IndTitles || x >= named {
+		t.Fatalf("without 指标名称 指标设置 is at x %v, %v with it", x, named)
+	}
+}

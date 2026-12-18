@@ -920,6 +920,8 @@ var en = map[string]string{
 	"图表左上角的图例":        "Legend in the top-left corner",
 	"商品名称和周期":         "Symbol name and interval",
 	"商品图标":            "Symbol logo",
+	"指标名称":            "Indicator titles",
+	"指标输入":            "Indicator inputs",
 	"开高低收":            "Open, high, low, close",
 	"K线涨跌":            "Bar change",
 	"价格坐标":            "Price scale",

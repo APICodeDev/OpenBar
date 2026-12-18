@@ -469,6 +469,13 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 	a.checkRow(&st.Values, "开高低收", nil)
 	a.checkRow(&st.Change, "K线涨跌", nil)
 	a.checkRow(&st.VolumeValue, "成交量", nil)
+	a.checkRow(&st.IndTitles, "指标名称", nil)
+	if st.IndTitles {
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(34), s.Padding(0, 0, 0, checkW), s.Align(s.Center)).Children(func() {
+			inputsValue := ui.NewSignal(st.IndInputs)
+			ui.Checkbox(inputsValue, lang.T("指标输入")).OnChange(func() { st.IndInputs = inputsValue.Peek() }).Key("check-指标输入")
+		})
+	}
 
 	section(t, "边距")
 	margin := func(name string, v *float64, hi float64, unit string) {
