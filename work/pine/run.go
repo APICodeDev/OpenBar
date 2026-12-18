@@ -205,7 +205,8 @@ type Shape struct {
 	Style     int
 	Char      string
 	Location  int
-	Size      int // 0 auto, 1 tiny … 5 huge
+	Size      int    // 0 auto, 1 tiny … 5 huge
+	Color     uint32 // its fixed color; 0 when it changes by the bar
 	Text      string
 	TextColor uint32
 	Arrow     bool // plotarrow's: up below the bar when positive, down above it when negative

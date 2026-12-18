@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -145,7 +146,7 @@ func TestIndicatorSearchArrowSelection(t *testing.T) {
 func TestIndicatorSettingsScroll(t *testing.T) {
 	kind := indKind{key: "test-many-inputs", short: "Many Inputs", name: "Many Inputs", plots: []plotDef{line("Last Plot", "#2962ff")}, calc: calcMA}
 	for i := 0; i < 25; i++ {
-		kind.params = append(kind.params, pnum("周期", 5, 1, 100, 1))
+		kind.params = append(kind.params, pnum(fmt.Sprintf("周期 %d", i+1), 5, 1, 100, 1))
 	}
 	original := indKinds
 	indKinds = append(indKinds, kind)
@@ -162,16 +163,22 @@ func TestIndicatorSettingsScroll(t *testing.T) {
 	if panel.H > 372 || !containsBounds(panel, footer) {
 		t.Errorf("settings footer %v is outside the 420px window's capped panel %v", footer, panel)
 	}
-	if last, found := tt.Find("Last Plot线色"); found && containsBounds(panel, last) && last.Y < footer.Y {
-		t.Error("last style control is visible before scrolling")
+	if last, found := tt.Find("Many Inputs 周期 25"); found && containsBounds(panel, last) && last.Y < footer.Y {
+		t.Error("last input is visible before scrolling")
 	}
 	tt.Wheel(testPoint(panel.X+panel.W/2, panel.Y+150), 0, 2000, false, 0)
 	tt.Advance(time.Second)
-	if last, ok := tt.Find("Last Plot线色"); !ok || !containsBounds(panel, last) || last.Y+last.H > footer.Y {
-		t.Errorf("wheel did not reveal the last style control above the footer: %v", last)
+	if last, ok := tt.Find("Many Inputs 周期 25"); !ok || !containsBounds(panel, last) || last.Y+last.H > footer.Y {
+		t.Errorf("wheel did not reveal the last input above the footer: %v", last)
 	}
 	if got, _ := tt.Find("确认"); got != footer {
 		t.Errorf("footer moved from %v to %v while scrolling", footer, got)
+	}
+	click(t, tt, "样式")
+	panel = findBounds(t, tt, "Many Inputs 设置")
+	footer = findBounds(t, tt, "确认")
+	if last, ok := tt.Find("Last Plot线色"); !ok || !containsBounds(panel, last) || last.Y+last.H > footer.Y {
+		t.Errorf("样式 page does not show the plot's style control above the footer: %v", last)
 	}
 }
 
@@ -181,10 +188,11 @@ func TestSingleIndicatorSettingsFit(t *testing.T) {
 	a.openIndicator(a.indicators[0].ID)
 	tt.Frame()
 	tt.Frame()
+	click(t, tt, "样式")
 	panel := findBounds(t, tt, "MA 设置")
 	style := findBounds(t, tt, "MA线色")
 	footer := findBounds(t, tt, "确认")
-	if !containsBounds(panel, footer) || footer.Y-style.Y > 100 {
+	if !containsBounds(panel, footer) || footer.Y-style.Y > 380 {
 		t.Fatalf("MA style %v and footer %v do not fit compactly in %v", style, footer, panel)
 	}
 }
@@ -337,6 +345,7 @@ func TestIndicatorSettings(t *testing.T) {
 			tt.Type(string(ch))
 			tt.Frame()
 		}
+		click(t, tt, "样式")
 		click(t, tt, "线宽 3")
 	}
 	edit()
@@ -364,6 +373,79 @@ func TestIndicatorSettings(t *testing.T) {
 	}
 	if _, ok := tt.Find("MA 30"); !ok {
 		t.Fatal("the legend does not read MA 30")
+	}
+}
+
+// The settings are three tabs as TradingView's: 输入 the parameters and
+// where they come from, 样式 the plots' lines, 可见范围 what of them shows.
+// Switching tabs keeps what was set; 取消 puts all of it back.
+func TestIndicatorSettingsTabs(t *testing.T) {
+	a := withIndicators("ma")
+	tt := newTester(a, true)
+	ma := &a.indicators[0]
+	kind := kindOfMust(t, "ma")
+	hoverRow(t, tt, "MA 5")
+	click(t, tt, "指标设置")
+	if !a.indDialog || a.indTab != 0 {
+		t.Fatalf("settings opened on tab %d", a.indTab)
+	}
+	for _, tab := range []string{"输入", "样式", "可见范围"} {
+		if !tt.HasText(tab) {
+			t.Fatalf("no %s tab; texts=%v", tab, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find("MA 周期"); !ok {
+		t.Fatal("输入 does not show the parameters")
+	}
+	if _, ok := tt.Find("MA 源"); !ok {
+		t.Fatal("输入 does not show the source")
+	}
+	if _, ok := tt.Find("线宽 1"); ok {
+		t.Fatal("the 线宽 buttons show on 输入")
+	}
+	if tt.HasText("参与价格轴自动缩放") {
+		t.Fatal("可见范围's switches show on 输入")
+	}
+	click(t, tt, "样式")
+	if _, ok := tt.Find("线宽 1"); !ok {
+		t.Fatal("样式 does not show the line width buttons")
+	}
+	if tt.HasText("MA 周期") {
+		t.Fatal("输入's fields show on 样式")
+	}
+	click(t, tt, "线宽 3")
+	if ma.Widths[0] != 3 {
+		t.Fatalf("线宽 3 left width %v", ma.Widths[0])
+	}
+	if _, ok := tt.Find("显示 MA"); !ok {
+		t.Fatalf("样式 does not list the MA plot; texts=%v", tt.Texts())
+	}
+	click(t, tt, "显示 MA")
+	if !ma.plotHidden(kind, 0) {
+		t.Fatal("unchecking MA on 样式 did not hide the plot")
+	}
+	click(t, tt, "样式")
+	if !tt.HasText("参与价格轴自动缩放") {
+		t.Fatal("样式 does not show the scale switch")
+	}
+	click(t, tt, "可见范围")
+	if tt.HasText("参与价格轴自动缩放") {
+		t.Fatal("可见范围 still shows the scale switch")
+	}
+	if _, ok := tt.Find("MA 1小时 显示"); !ok {
+		t.Fatalf("可见范围 does not list the chart's interval; texts=%v", tt.Texts())
+	}
+	click(t, tt, "MA 1小时 显示")
+	if !slices.Contains(ma.HideOn, "1h") {
+		t.Fatalf("unchecking 1小时 left HideOn %v", ma.HideOn)
+	}
+	click(t, tt, "输入")
+	if _, ok := tt.Find("MA 周期"); !ok {
+		t.Fatal("back on 输入 the parameters are gone")
+	}
+	click(t, tt, "取消")
+	if a.indDialog || ma.Widths[0] != 1 || ma.plotHidden(kind, 0) || len(ma.HideOn) != 0 {
+		t.Fatalf("after 取消: %+v, plot hidden %v", *ma, ma.plotHidden(kind, 0))
 	}
 }
 
@@ -761,6 +843,7 @@ plot(close, "Dots", color=#ff0000, style=plot.style_circles)
 	a.openIndicator(ind.ID)
 	tt.Frame()
 	tt.Frame()
+	click(t, tt, "样式")
 	if _, ok := tt.Find(lang.F("%s线型", "Dots")); ok {
 		t.Fatal("a plot of circles has a line style")
 	}
@@ -835,6 +918,7 @@ plot(close * 1.1, "Near")
 	a.openIndicator(far.ID)
 	tt.Frame()
 	tt.Frame()
+	click(t, tt, lang.T("样式"))
 	click(t, tt, lang.T("参与价格轴自动缩放"))
 	click(t, tt, lang.T("确认"))
 	if !findInd(a, "pine:far").NoScale || findInd(a, "pine:near").NoScale {
@@ -842,5 +926,125 @@ plot(close * 1.1, "Near")
 	}
 	if r := top(); r < 1.08 || r > 1.2 {
 		t.Fatalf("Far out, Near in: top %.3f of the highest", r)
+	}
+}
+
+// 可见范围 hides an indicator on the bar sizes unticked, live and after 确认;
+// 取消 puts the chart and the setting back, and 恢复默认 ticks them all again.
+func TestIndicatorTimeframeVisibility(t *testing.T) {
+	a := withIndicators("ma")
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	ma := &a.indicators[0]
+	if !tt.HasText("MA 5") {
+		t.Fatal("the MA legend is missing before hiding it")
+	}
+	a.openIndicator(ma.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "可见范围")
+	for _, want := range []string{"MA 1小时 显示", "MA 5分 显示"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("可见范围 does not list %q; texts=%v", want, tt.Texts())
+		}
+	}
+	click(t, tt, "MA 1小时 显示")
+	if !slices.Equal(ma.HideOn, []string{"1h"}) || a.indShown(ma) {
+		t.Fatalf("unchecking 1小时 left HideOn %v, shown %v", ma.HideOn, a.indShown(ma))
+	}
+	if tt.HasExactText("MA 5") {
+		t.Fatal("an indicator hidden on this interval still shows in the legend")
+	}
+	a.cell.interval, a.interval = "5m", "5m"
+	if !a.indShown(ma) {
+		t.Fatal("hiding 1小时 also hid 5分")
+	}
+	a.cell.interval, a.interval = "1h", "1h"
+	click(t, tt, "取消")
+	if len(ma.HideOn) != 0 || !a.indShown(ma) || !tt.HasExactText("MA 5") {
+		t.Fatalf("after 取消: HideOn %v, shown %v, legend %v", ma.HideOn, a.indShown(ma), tt.HasText("MA 5"))
+	}
+	a.openIndicator(ma.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "可见范围")
+	click(t, tt, "MA 1小时 显示")
+	click(t, tt, "确认")
+	if !slices.Equal(ma.HideOn, []string{"1h"}) || a.indShown(ma) {
+		t.Fatalf("after 确认: HideOn %v, shown %v", ma.HideOn, a.indShown(ma))
+	}
+	if saved := loadSettings(a.file).Charts[0].Indicators[0]; !slices.Equal(saved.HideOn, []string{"1h"}) {
+		t.Fatalf("saved HideOn %v", saved.HideOn)
+	}
+	a.openIndicator(ma.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "恢复默认")
+	if len(ma.HideOn) != 0 || !a.indShown(ma) {
+		t.Fatalf("恢复默认 left HideOn %v", ma.HideOn)
+	}
+	click(t, tt, "确认")
+	ind := indicator{Kind: "ma", HideOn: []string{"1h", "", "1h", "4h"}}
+	ind.fix()
+	if !slices.Equal(ind.HideOn, []string{"1h", "4h"}) {
+		t.Fatalf("fix left HideOn %v", ind.HideOn)
+	}
+}
+
+// Hiding a pane indicator on the chart's interval takes its pane away, as
+// TradingView's timeframe visibility does, and brings it back elsewhere.
+func TestIndicatorHiddenOnIntervalCollapsesPane(t *testing.T) {
+	a := withIndicators("ma", "macd")
+	tt := newTester(a, true)
+	if _, panes := a.layout(a.boxH - timeH); len(panes) != 1 {
+		t.Fatalf("panes before hiding: %v", panes)
+	}
+	a.indicators[1].HideOn = []string{"1h"}
+	a.cell.repaintData()
+	a.cell.legendRevision.Set(a.cell.legendRevision.Peek() + 1)
+	tt.Frame()
+	tt.Frame()
+	if _, panes := a.layout(a.boxH - timeH); len(panes) != 0 {
+		t.Fatalf("panes with MACD hidden on 1h: %v", panes)
+	}
+	if tt.HasText("MACD 12 26 9") {
+		t.Fatal("MACD legend still shows on an interval it is hidden on")
+	}
+	a.indicators[1].HideOn = nil
+	a.cell.repaintData()
+	a.cell.legendRevision.Set(a.cell.legendRevision.Peek() + 1)
+	tt.Frame()
+	tt.Frame()
+	if _, panes := a.layout(a.boxH - timeH); len(panes) != 1 || !tt.HasText("MACD 12 26 9") {
+		t.Fatalf("MACD after unhiding: panes %v, legend %v", panes, tt.HasText("MACD 12 26 9"))
+	}
+}
+
+// 样式 switches each plot and the price scale labels, live, and 取消 puts
+// them back.
+func TestIndicatorStyleSwitches(t *testing.T) {
+	a := withIndicators("ma")
+	tt := newTester(a, true)
+	ma := &a.indicators[0]
+	kind := kindOfMust(t, "ma")
+	s := a.seriesFor(ma)
+	if len(a.newestTags(ma, kind, s, true)) == 0 {
+		t.Fatal("MA has no last value label before hiding it")
+	}
+	a.openIndicator(ma.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "样式")
+	click(t, tt, "价格坐标上的标签")
+	if !ma.NoLabels || len(a.newestTags(ma, kind, s, true)) != 0 {
+		t.Fatalf("价格坐标上的标签 left NoLabels %v, tags %v", ma.NoLabels, a.newestTags(ma, kind, s, true))
+	}
+	click(t, tt, "显示 MA")
+	if !ma.plotHidden(kind, 0) {
+		t.Fatal("unchecking MA on 样式 did not hide the plot")
+	}
+	click(t, tt, "取消")
+	if ma.NoLabels || ma.plotHidden(kind, 0) || len(a.newestTags(ma, kind, s, true)) == 0 {
+		t.Fatalf("after 取消: NoLabels %v, plot hidden %v", ma.NoLabels, ma.plotHidden(kind, 0))
 	}
 }

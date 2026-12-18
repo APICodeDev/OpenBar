@@ -203,7 +203,7 @@ func scriptRangeFor(ind *indicator, k *indKind, s *series, from, to int, lo, hi 
 	}
 	for j, sh := range sc.Shapes {
 		key := fmt.Sprintf("shape:%d", j)
-		if sh.Location != pine.LocAbsolute || ind.itemHidden(key) || s.off(key) || onCandles(k.pane, sh.ForceOverlay) != main {
+		if ind.shapeLoc(j, sh) != pine.LocAbsolute || ind.itemHidden(key) || s.off(key) || onCandles(k.pane, sh.ForceOverlay) != main {
 			continue
 		}
 		off := s.vm.ShapeOff[j]
@@ -278,7 +278,7 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		}
 		cols, off := vm.BgColors[j], vm.BgOff[j]
 		for i := max(cv.from-off, firstShown(vm, key)); i <= min(cv.to-off, len(cols)-1); i++ {
-			c, ok := toColor(cols[i])
+			c, ok := toColor(drawColorOf(ind, key, cols[i]))
 			if !ok {
 				continue
 			}
@@ -290,20 +290,21 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		if key := fmt.Sprintf("fill:%d", j); ind.itemHidden(key) || s.off(key) || !cv.holds(!f.Levels && sc.Plots[f.A].ForceOverlay) {
 			continue
 		}
-		drawFill(cv, vm, j, f)
+		drawFill(cv, vm, ind, j, f)
 	}
 	if !ind.itemHidden("linefills") {
-		drawLineFills(cv, s.drawingObjects().fills)
+		drawLineFills(cv, ind, s.drawingObjects().fills)
 	}
 	for j, h := range sc.Hlines {
-		if key := fmt.Sprintf("hline:%d", j); ind.itemHidden(key) || s.off(key) || !cv.holds(false) {
+		key := fmt.Sprintf("hline:%d", j)
+		if ind.itemHidden(key) || s.off(key) || !cv.holds(false) {
 			continue
 		}
 		v := vm.HlinePrice[j]
 		if math.IsNaN(v) {
 			continue
 		}
-		c, ok := toColor(vm.HlineColor[j])
+		c, ok := toColor(drawColorOf(ind, key, vm.HlineColor[j]))
 		if !ok {
 			continue
 		}
@@ -328,23 +329,23 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		if key := fmt.Sprintf("shape:%d", j); ind.itemHidden(key) || s.off(key) || !cv.holds(sh.ForceOverlay) {
 			continue
 		}
-		drawShapes(cv, s, j, sh)
+		drawShapes(cv, ind, s, j, sh)
 	}
 	// The objects, boxes under lines under labels, as TradingView stacks them.
 	if !ind.itemHidden("polylines") {
-		drawPolylines(cv, s.drawingObjects().polylines)
+		drawPolylines(cv, ind, s.drawingObjects().polylines)
 	}
 	if !ind.itemHidden("boxes") {
-		drawBoxes(cv, s)
+		drawBoxes(cv, ind, s)
 	}
 	if !ind.itemHidden("lines") {
-		drawLines(cv, s)
+		drawLines(cv, ind, s)
 	}
 	if !ind.itemHidden("labels") {
-		drawLabels(cv, s)
+		drawLabels(cv, ind, s)
 	}
 	if !ind.itemHidden("tables") {
-		drawTables(cv, s.drawingObjects().tables)
+		drawTables(cv, ind, s.drawingObjects().tables)
 	}
 	if vm.Strategy != nil && cv.main {
 		a.drawStrategyTrades(cv, s, vm.Strategy)
@@ -445,12 +446,30 @@ func strokeStyle(style int) int {
 	return lineSolid
 }
 
-func drawLineFills(cv canvas, fills []pine.LineFill) {
+// drawColorOf replaces v with the color set for a script's drawing object
+// layer, keeping v where the script gave none.
+func drawColorOf(ind *indicator, key string, v float64) float64 {
+	h, ok := ind.drawColor(key)
+	if !ok {
+		return v
+	}
+	return replaceColor(v, h)
+}
+
+// replaceColor is v in h's color where v has one; v itself where it has none.
+func replaceColor(v float64, h hexColor) float64 {
+	if _, _, _, _, valid := pine.Unpack(v); !valid {
+		return v
+	}
+	return pine.Pack(h.R, h.G, h.B, h.A)
+}
+
+func drawLineFills(cv canvas, ind *indicator, fills []pine.LineFill) {
 	for _, f := range fills {
 		if !cv.holds(f.First.Overlay) {
 			continue
 		}
-		c, ok := toColor(f.Color)
+		c, ok := toColor(drawColorOf(ind, "linefills", f.Color))
 		if !ok || !f.First.HasEndpoints() || !f.Second.HasEndpoints() {
 			continue
 		}
@@ -509,7 +528,7 @@ func (e fillEdge) at(x, y float32) ui.Point {
 	return ui.Point{X: x, Y: e.start.Y + t*(e.end.Y-e.start.Y)}
 }
 
-func drawPolylines(cv canvas, polylines []pine.Polyline) {
+func drawPolylines(cv canvas, ind *indicator, polylines []pine.Polyline) {
 	for _, pl := range polylines {
 		if !cv.holds(pl.Overlay) {
 			continue
@@ -552,9 +571,12 @@ func drawPolylines(cv canvas, polylines []pine.Polyline) {
 			path.Close()
 		}
 		if c, ok := toColor(pl.FillColor); ok {
+			if h, has := ind.drawColor("polylines-fill"); has {
+				c = mygostyle.Color(h)
+			}
 			cv.p.FillPath(&path, c)
 		}
-		if c, ok := toColor(pl.LineColor); ok {
+		if c, ok := toColor(drawColorOf(ind, "polylines", pl.LineColor)); ok {
 			w := float32(min(max(pl.LineWidth, 1), 10))
 			switch pl.LineStyle {
 			case pine.LineDashed:
@@ -573,13 +595,13 @@ func drawPolylines(cv canvas, polylines []pine.Polyline) {
 	}
 }
 
-func drawLines(cv canvas, s *series) {
+func drawLines(cv canvas, ind *indicator, s *series) {
 	p, r := cv.p, cv.r
 	for _, l := range s.drawingObjects().lines {
 		if !cv.holds(l.Overlay) {
 			continue
 		}
-		c, ok := toColor(l.Color)
+		c, ok := toColor(drawColorOf(ind, "lines", l.Color))
 		if !ok || !l.HasEndpoints() {
 			continue
 		}
@@ -635,12 +657,13 @@ func arrowHead(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color) {
 
 // drawBoxes draws the boxes the script left: the background, the border,
 // and the text where its alignment puts it.
-func drawBoxes(cv canvas, s *series) {
+func drawBoxes(cv canvas, ind *indicator, s *series) {
 	p, r := cv.p, cv.r
 	for _, b := range s.drawingObjects().boxes {
 		if !cv.holds(b.Overlay) {
 			continue
 		}
+		b.Bg, b.Border = drawColorOf(ind, "boxes", b.Bg), drawColorOf(ind, "boxes", b.Border)
 		left, right := b.Extend == pine.ExtendLeft || b.Extend == pine.ExtendBoth, b.Extend == pine.ExtendRight || b.Extend == pine.ExtendBoth
 		lo, hi := min(b.Left, b.Right), max(b.Left, b.Right)
 		if hi < cv.from-1 && !right || lo > cv.to+1 && !left {
@@ -726,13 +749,13 @@ const tableMargin, tablePadX, tablePadY = 8, 6, 3
 // drawTables draws the tables the script left, over everything else of
 // it: at each place on the pane the newest, which would cover the others,
 // as a script making one on every bar has them.
-func drawTables(cv canvas, tables []pine.Table) {
+func drawTables(cv canvas, ind *indicator, tables []pine.Table) {
 	var drawn [9]bool
 	for _, t := range slices.Backward(tables) {
 		at := min(max(t.Position, 0), 8)
 		if cv.holds(t.Overlay) && !drawn[at] {
 			drawn[at] = true
-			drawTable(cv.p, cv.r, t)
+			drawTable(cv.p, cv.r, t, ind)
 		}
 	}
 }
@@ -741,9 +764,18 @@ func drawTables(cv canvas, tables []pine.Table) {
 // their widest and highest cell, those of merged cells widening the last
 // they span when they need more; a cell given a width or a height takes
 // that percent of the pane.
-func drawTable(p *ui.Painter, r ui.Rect, t pine.Table) {
+func drawTable(p *ui.Painter, r ui.Rect, t pine.Table, ind *indicator) {
 	if t.Cols <= 0 || t.Rows <= 0 {
 		return
+	}
+	if h, ok := ind.drawColor("tables"); ok {
+		t.Bg = replaceColor(t.Bg, h)
+		t.Frame = replaceColor(t.Frame, h)
+		t.Border = replaceColor(t.Border, h)
+		t.Cells = slices.Clone(t.Cells)
+		for i := range t.Cells {
+			t.Cells[i].Bg = replaceColor(t.Cells[i].Bg, h)
+		}
 	}
 	frame, border := float32(0), float32(0)
 	frameCol, hasFrame := toColor(t.Frame)
@@ -915,12 +947,13 @@ func paneTextRange(p *ui.Painter, labels []pine.Label, from, to int, ax axis, lo
 // drawLabels draws the labels the script left, as TradingView does: the
 // label styles a box pointing at the point, the shapes a shape there with
 // the text above, style_none the text alone.
-func drawLabels(cv canvas, s *series) {
+func drawLabels(cv canvas, ind *indicator, s *series) {
 	p := cv.p
 	for _, lb := range s.drawingObjects().labels {
 		if !cv.holds(lb.Overlay) {
 			continue
 		}
+		lb = labelColorOf(ind, lb)
 		if lb.X < cv.from-50 || lb.X > cv.to+50 { // a wide label reaches in from past the edge
 			continue
 		}
@@ -947,6 +980,21 @@ func drawLabels(cv canvas, s *series) {
 		}
 		drawLabel(p, lb, x, y, !cv.main)
 	}
+}
+
+// labelColorOf applies the color set for 窗格标签: its background where the
+// script gives it one, else its text, so the two never become one color.
+func labelColorOf(ind *indicator, lb pine.Label) pine.Label {
+	h, ok := ind.drawColor("labels")
+	if !ok {
+		return lb
+	}
+	if c, ok := toColor(lb.Color); ok && c.A > 0 {
+		lb.Color = pine.Pack(h.R, h.G, h.B, h.A)
+	} else {
+		lb.TextColor = replaceColor(lb.TextColor, h)
+	}
+	return lb
 }
 
 func drawLabel(p *ui.Painter, lb pine.Label, x, y float32, pane bool) {
@@ -1193,12 +1241,13 @@ func (a *application) fillArea(cv canvas, ind *indicator, k *indKind, s *series,
 
 // drawFill shades between two plots, or two levels, in the colors the
 // script gives each bar.
-func drawFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
+func drawFill(cv canvas, vm *pine.Machine, ind *indicator, j int, f pine.Fill) {
 	if f.Hidden {
 		return
 	}
+	h, hasColor := ind.drawColor(fmt.Sprintf("fill:%d", j))
 	if f.Gradient {
-		drawGradientFill(cv, vm, j, f)
+		drawGradientFill(cv, vm, j, f, h, hasColor)
 		return
 	}
 	cols := vm.FillColors[j]
@@ -1208,7 +1257,11 @@ func drawFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
 			return
 		}
 		for i := len(cols) - 1; i >= 0; i-- { // its color now
-			if c, ok := toColor(cols[i]); ok {
+			v := cols[i]
+			if hasColor {
+				v = replaceColor(v, h)
+			}
+			if c, ok := toColor(v); ok {
 				y0, y1 := cv.y(ya), cv.y(yb)
 				cv.p.Fill(ui.Rect{X: cv.r.X, Y: min(y0, y1), W: cv.r.W, H: float32(math.Abs(float64(y1 - y0)))}, c, 0)
 				return
@@ -1239,7 +1292,11 @@ func drawFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
 		start = -1
 	}
 	for i := i0; i <= i1; i++ {
-		c, ok := toColor(cols[i])
+		v := cols[i]
+		if hasColor {
+			v = replaceColor(v, h)
+		}
+		c, ok := toColor(v)
 		has := !math.IsNaN(top[i]) && !math.IsNaN(bottom[i])
 		switch {
 		case !has:
@@ -1271,7 +1328,7 @@ type fillGradient struct {
 	topColor, bottomColor [4]uint8
 }
 
-func gradientAt(vm *pine.Machine, j, i int, a, b float64) (fillGradient, bool) {
+func gradientAt(vm *pine.Machine, j, i int, a, b float64, h hexColor, hasColor bool) (fillGradient, bool) {
 	top, bottom := vm.FillTopVal[j][i], vm.FillBotVal[j][i]
 	if !finite(top) || !finite(bottom) {
 		top, bottom = max(a, b), min(a, b)
@@ -1283,6 +1340,10 @@ func gradientAt(vm *pine.Machine, j, i int, a, b float64) (fillGradient, bool) {
 	}
 	if !botOK {
 		bc = [4]uint8{tc[0], tc[1], tc[2], 0}
+	}
+	if hasColor && (topOK || botOK) {
+		tc = [4]uint8{h.R, h.G, h.B, h.A}
+		bc = tc
 	}
 	return fillGradient{top, bottom, tc, bc}, top != bottom && (tc[3] != 0 || bc[3] != 0)
 }
@@ -1305,14 +1366,14 @@ func (g fillGradient) colors(cv canvas, lo, hi float32) (ui.LinearGradient, bool
 	return ui.LinearGradient{From: colorAt(lo), To: colorAt(hi), Angle: 180}, true
 }
 
-func drawGradientFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
+func drawGradientFill(cv canvas, vm *pine.Machine, j int, f pine.Fill, h hexColor, hasColor bool) {
 	if f.Levels {
 		a, b := vm.HlinePrice[f.A], vm.HlinePrice[f.B]
 		i := len(vm.FillTopVal[j]) - 1
 		if i < 0 || !finite(a) || !finite(b) {
 			return
 		}
-		g, ok := gradientAt(vm, j, i, a, b)
+		g, ok := gradientAt(vm, j, i, a, b, h, hasColor)
 		lo, hi := max(min(a, b), min(g.top, g.bottom)), min(max(a, b), max(g.top, g.bottom))
 		if ok && lo < hi {
 			y0, y1 := cv.y(hi), cv.y(lo)
@@ -1327,7 +1388,7 @@ func drawGradientFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
 	i0, i1 := barSpan(len(a), cv.from, cv.to, off)
 	i0 = max(i0, firstShown(vm, fmt.Sprintf("fill:%d", j)))
 	if cv.sp <= 3 {
-		drawGradientColumns(cv, vm, j, a, b, off, i0, i1)
+		drawGradientColumns(cv, vm, j, a, b, off, i0, i1, h, hasColor)
 		return
 	}
 	var path ui.Path
@@ -1336,7 +1397,7 @@ func drawGradientFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
 		if !finite(a0) || !finite(a1) || !finite(b0) || !finite(b1) || a0 == b0 && a1 == b1 {
 			continue
 		}
-		g, ok := gradientAt(vm, j, i, a1, b1)
+		g, ok := gradientAt(vm, j, i, a1, b1, h, hasColor)
 		if !ok {
 			continue
 		}
@@ -1353,7 +1414,7 @@ func drawGradientFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
 	}
 }
 
-func drawGradientColumns(cv canvas, vm *pine.Machine, j int, a, b []float64, off, i0, i1 int) {
+func drawGradientColumns(cv canvas, vm *pine.Machine, j int, a, b []float64, off, i0, i1 int, h hexColor, hasColor bool) {
 	if i1 <= i0 {
 		return
 	}
@@ -1379,7 +1440,7 @@ func drawGradientColumns(cv canvas, vm *pine.Machine, j int, a, b []float64, off
 		if !finite(a0) || !finite(a1) || !finite(b0) || !finite(b1) {
 			continue
 		}
-		g, ok := gradientAt(vm, j, cur+1, a1, b1)
+		g, ok := gradientAt(vm, j, cur+1, a1, b1, h, hasColor)
 		if !ok {
 			continue
 		}
@@ -1451,7 +1512,7 @@ func clipFill(out, poly []fillVertex, price float64, above bool) []fillVertex {
 var shapeSizes = []float32{9, 6, 9, 13, 18, 26}
 
 // drawShapes marks the bars where shape j's series holds.
-func drawShapes(cv canvas, s *series, j int, sh pine.Shape) {
+func drawShapes(cv canvas, ind *indicator, s *series, j int, sh pine.Shape) {
 	vm, p := s.vm, cv.p
 	vals, cols, off := vm.ShapeVals[j], vm.ShapeCols[j], vm.ShapeOff[j]
 	sz := shapeSizes[min(max(sh.Size, 0), len(shapeSizes)-1)]
@@ -1469,7 +1530,10 @@ func drawShapes(cv canvas, s *series, j int, sh pine.Shape) {
 		}
 		c, ok := toColor(cols[i])
 		if !ok {
-			continue
+			continue // na: the script leaves this bar unmarked
+		}
+		if ind != nil && j < len(ind.ShapeColors) && ind.ShapeColors[j].set() {
+			c = mygostyle.Color(ind.ShapeColors[j])
 		}
 		textCol := shapeText
 		if tc, ok := toColor(vm.ShapeTextCols[j][i]); ok {
@@ -1482,6 +1546,8 @@ func drawShapes(cv canvas, s *series, j int, sh pine.Shape) {
 			if v < 0 {
 				loc, style = pine.LocAboveBar, pine.ShapeArrowDown
 			}
+		} else {
+			loc = ind.shapeLoc(j, sh)
 		}
 		if !cv.main && (loc == pine.LocAboveBar || loc == pine.LocBelowBar) {
 			loc = map[int]int{pine.LocAboveBar: pine.LocTop, pine.LocBelowBar: pine.LocBottom}[loc]

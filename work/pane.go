@@ -43,6 +43,9 @@ type paneView struct {
 func (a *application) layout(h float32) (mainH float32, panes []paneBox) {
 	var want float32
 	for i := range a.indicators {
+		if a.indicators[i].hiddenOnInterval(a.currentInterval()) {
+			continue
+		}
 		if k, ok := kindOf(a.indicators[i].Kind); ok && k.pane {
 			want += float32(a.indicators[i].Height) * h
 			panes = append(panes, paneBox{idx: i})
@@ -268,9 +271,18 @@ func (a *application) plotBarColor(ind *indicator, k *indKind, j int, vals []flo
 
 // valueText is an indicator's value as the legend and the axis read it.
 func (a *application) valueText(k *indKind, v float64) string {
-	switch {
-	case math.IsNaN(v):
+	return a.valueTextPrec(k, v, -1)
+}
+
+// valueTextPrec is valueText with prec decimals, -1 for the kind's own.
+func (a *application) valueTextPrec(k *indKind, v float64, prec int) string {
+	if math.IsNaN(v) {
 		return "—"
+	}
+	if prec >= 0 {
+		return formatPrice(v, prec)
+	}
+	switch {
 	case k.decimals == -2:
 		return formatVolume(v)
 	case k.decimals == -1:
@@ -286,7 +298,7 @@ func (a *application) valueText(k *indKind, v float64) string {
 func (a *application) overlays(fn func(ind *indicator, k *indKind, s *series)) {
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if k, ok := kindOf(ind.Kind); ok && (!k.pane || k.script != nil && k.script.ForceOverlay) && !ind.Hidden {
+		if k, ok := kindOf(ind.Kind); ok && (!k.pane || k.script != nil && k.script.ForceOverlay) && a.indShown(ind) {
 			fn(ind, k, a.seriesFor(ind))
 		}
 	}
@@ -397,15 +409,18 @@ type axisTag struct {
 // overlayTags are the newest values of the overlays (and any extra tags such
 // as comparison overlays), for the candles' axis, out of the way of the labels
 // that stay put there.
-func (a *application) overlayTags(y func(float64) float32, text func(float64) string, top, bottom float32, fixed []fixedLabel, extra ...axisTag) []axisTag {
+func (a *application) overlayTags(y func(float64) float32, text func(*indicator, *indKind, float64) string, top, bottom float32, fixed []fixedLabel, extra ...axisTag) []axisTag {
 	tags := slices.Clone(extra)
 	if a.set.Chart.IndValues {
 		a.overlays(func(ind *indicator, k *indKind, s *series) {
+			if ind.NoLabels {
+				return
+			}
 			if k.key == "vpvr" {
 				if from, to, ok := a.visibleSpan(); ok {
 					if prof := a.vpvrProfile(ind, from, to); len(prof.Bins) > 0 {
 						if yy := y(prof.POC); yy >= top && yy <= bottom {
-							tags = append(tags, axisTag{yy, text(prof.POC), ind.color(k, 1)})
+							tags = append(tags, axisTag{yy, text(ind, k, prof.POC), ind.color(k, 1)})
 						}
 					}
 				}
@@ -416,7 +431,7 @@ func (a *application) overlayTags(y func(float64) float32, text func(float64) st
 			}
 			for _, t := range a.newestTags(ind, k, s, true) {
 				if yy := y(t.v); yy >= top && yy <= bottom {
-					tags = append(tags, axisTag{yy, text(t.v), t.c})
+					tags = append(tags, axisTag{yy, text(ind, k, t.v), t.c})
 				}
 			}
 		})
@@ -435,6 +450,9 @@ type newest struct {
 // newestTags are the values of ind's lines on the newest bar, in their colors:
 // of those over the candles, main, or of those in its pane.
 func (a *application) newestTags(ind *indicator, k *indKind, s *series, main bool) []newest {
+	if ind.NoLabels {
+		return nil
+	}
 	var out []newest
 	bars, _ := a.displayBars()
 	last := len(bars) - 1
@@ -570,6 +588,7 @@ type paneScale struct {
 	k    *indKind
 	sc   prices
 	ax   axis
+	prec int // the indicator's precision, -1 its kind's
 }
 
 // drawPane draws ind in pane r: its bars, levels and lines, and on the price
@@ -582,13 +601,13 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 	pv := a.paneView(ind.ID)
 	var s *series
 	lo, hi := math.Inf(1), math.Inf(-1)
-	if !ind.Hidden && kind.script != nil {
+	if a.indShown(ind) && kind.script != nil {
 		s = a.seriesFor(ind)
 		lo, hi = scriptRangeFor(ind, kind, s, from, to, lo, hi, false)
 		if !pv.scale.manual && !ind.itemHidden("labels") && s.vm != nil && s.vm.Err == nil {
 			lo, hi = paneTextRange(p, s.drawingObjects().labels, from, to, ax, lo, hi)
 		}
-	} else if !ind.Hidden && kind.broken == "" {
+	} else if a.indShown(ind) && kind.broken == "" {
 		s = a.seriesFor(ind)
 		for plIdx, pl := range kind.plots {
 			if ind.plotHidden(kind, plIdx) {
@@ -634,7 +653,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 	if s != nil && st.IndValues {
 		for _, t := range a.newestTags(ind, kind, s, false) {
 			if yy := mid(y(t.v)); yy >= r.Y && yy <= r.Y+r.H {
-				tags = append(tags, axisTag{yy, a.valueText(kind, t.v), t.c})
+				tags = append(tags, axisTag{yy, a.valueTextPrec(kind, t.v, ind.precision(kind)), t.c})
 			}
 		}
 		tags = spreadTags(tags, r.Y+10, r.Y+r.H-10)
@@ -662,14 +681,14 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		label(p, r.X+r.W+8, yy, span(text, size, textCol, 0), alignStart)
 	}
 	if s == nil {
-		return paneScale{pv, kind, sc, ax}
+		return paneScale{pv, kind, sc, ax, ind.precision(kind)}
 	}
 	if kind.script != nil {
 		p.Clip(r, 0, func() {
 			a.drawScript(canvas{p: p, r: r, x: x, y: y, from: from, to: to, bw: bw, px: px, sp: a.view.spacing, mid: mid, k: k}, ind, kind, s)
 		})
 		drawTags(p, r.X+r.W, tags, size+0.5)
-		return paneScale{pv, kind, sc, ax}
+		return paneScale{pv, kind, sc, ax, ind.precision(kind)}
 	}
 	levels := ind.levels(kind)
 	p.Clip(r, 0, func() {
@@ -743,7 +762,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		}
 	})
 	drawTags(p, r.X+r.W, tags, size+0.5)
-	return paneScale{pv, kind, sc, ax}
+	return paneScale{pv, kind, sc, ax, ind.precision(kind)}
 }
 
 // hoverBar is the bar under the pointer at x, y in the chart, in any pane;

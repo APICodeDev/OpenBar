@@ -444,12 +444,13 @@ func (a *application) scriptBarColors() func(i int) (mygostyle.Color, bool) {
 	type source struct {
 		cols       []float64
 		off, first int
+		override   hexColor
 	}
 	var sources []source
 	for n := range a.indicators {
 		ind := &a.indicators[n]
 		k, _ := kindOf(ind.Kind)
-		if ind.Hidden || k == nil || k.script == nil || len(k.script.Barcolors) == 0 {
+		if !a.indShown(ind) || k == nil || k.script == nil || len(k.script.Barcolors) == 0 {
 			continue
 		}
 		s := a.seriesFor(ind)
@@ -458,7 +459,8 @@ func (a *application) scriptBarColors() func(i int) (mygostyle.Color, bool) {
 			if s.vm == nil || j >= len(s.vm.BarColors) || ind.itemHidden(key) || s.off(key) {
 				continue
 			}
-			sources = append(sources, source{s.vm.BarColors[j], s.vm.BarColorOff[j], firstShown(s.vm, key)})
+			override, _ := ind.drawColor(key)
+			sources = append(sources, source{s.vm.BarColors[j], s.vm.BarColorOff[j], firstShown(s.vm, key), override})
 		}
 	}
 	if len(sources) == 0 {
@@ -469,6 +471,9 @@ func (a *application) scriptBarColors() func(i int) (mygostyle.Color, bool) {
 			src := sources[n]
 			if j := i - src.off; j >= src.first && j < len(src.cols) {
 				if c, ok := toColor(src.cols[j]); ok {
+					if src.override.set() {
+						c = mygostyle.Color(src.override)
+					}
 					return c, true
 				}
 			}
@@ -709,7 +714,7 @@ func (a *application) canCacheChart(r ui.Rect, hy float32, over bool) bool {
 		return false
 	}
 	for i := range a.indicators {
-		if !a.indicators[i].Hidden && a.indicators[i].Kind == "micro" {
+		if a.indShown(&a.indicators[i]) && a.indicators[i].Kind == "micro" {
 			return false
 		}
 	}
@@ -850,7 +855,12 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	}
 	yMid := func(v float64) float32 { return mid(y(v)) }
 	cmpTags := compareTags(cmps, from, to, yMid, priceText, pct, plot.Y, plot.Y+plot.H)
-	tags := a.overlayTags(yMid, priceText, plot.Y, plot.Y+plot.H, fixed, cmpTags...)
+	tags := a.overlayTags(yMid, func(ind *indicator, k *indKind, v float64) string {
+		if prec := ind.precision(k); prec >= 0 {
+			return formatPrice(v, prec)
+		}
+		return priceText(v)
+	}, plot.Y, plot.Y+plot.H, fixed, cmpTags...)
 	taken = append(taken, tagSpans(tags)...)
 
 	type mark struct {
@@ -1083,7 +1093,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		for i, pn := range panes {
 			if top := r.Y + pn.y; cy >= top && cy < top+pn.h {
 				ps := scales[i]
-				across(top, pn.h, a.valueText(ps.k, ps.sc.at(cy-top, ps.ax)))
+				across(top, pn.h, a.valueTextPrec(ps.k, ps.sc.at(cy-top, ps.ax), ps.prec))
 			}
 		}
 		ts := span(st.crossTime(t, ivMs), size+0.5, k.onLabel, 0)

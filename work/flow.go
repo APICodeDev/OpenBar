@@ -112,7 +112,7 @@ type wanter interface{ wants() liveWant }
 func (c *cell) wanted() (w liveWant) {
 	for _, ind := range c.indicators {
 		k, _ := kindOf(ind.Kind)
-		if kw, ok := k.live.(wanter); ok && !ind.Hidden {
+		if kw, ok := k.live.(wanter); ok && ind.showsOn(c.interval) {
 			x := kw.wants()
 			w = liveWant{trades: w.trades || x.trades, history: w.history || x.history, session: w.session || x.session,
 				book: w.book || x.book, depth: w.depth || x.depth, paired: w.paired || x.paired}

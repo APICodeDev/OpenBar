@@ -197,6 +197,7 @@ type application struct {
 	indEditing bool
 	indEdit    int64
 	indBefore  indicator
+	indTab     int // the settings dialog's tab: indTabs's place
 	stratOpen  bool
 	stratMenu  bool
 	stratID    int64

@@ -101,13 +101,25 @@ func (a *application) treeIndicators(t *ui.Theme, k palette, changed func()) {
 			}
 			id := ind.ID
 			name := kind.short + " " + ind.paramText()
-			treeRow(t, k, fmt.Sprintf("tree-ind-%d", id), strings.TrimSpace(name), fxIcon, strings.TrimSpace(name), lang.T(kind.name), ind.Hidden, func() {
+			hidden := !a.indShown(ind)
+			treeRow(t, k, fmt.Sprintf("tree-ind-%d", id), strings.TrimSpace(name), fxIcon, strings.TrimSpace(name), lang.T(kind.name), hidden, func() {
 				label, icon := "隐藏指标", eyeIcon
-				if ind.Hidden {
+				if hidden {
 					label, icon = "显示指标", eyeOffIcon
 				}
 				legendButton(t, k, fmt.Sprintf("tree-ind-eye-%d", id), label, icon).OnClick(func() {
-					ind.Hidden = !ind.Hidden
+					iv := a.currentInterval()
+					switch {
+					case ind.Hidden:
+						ind.Hidden = false
+					case ind.hiddenOnInterval(iv):
+						ind.HideOn = slices.DeleteFunc(ind.HideOn, func(s string) bool { return s == iv })
+						if len(ind.HideOn) == 0 {
+							ind.HideOn = nil
+						}
+					default:
+						ind.Hidden = true
+					}
 					a.save()
 					changed()
 				})

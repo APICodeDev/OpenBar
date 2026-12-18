@@ -94,7 +94,7 @@ type liqMapKind struct{}
 // liqMapWin is the window of the chart's first map, -1 for none.
 func (a *application) liqMapWin() int {
 	for _, ind := range a.indicators {
-		if ind.Kind == "liqmap" && !ind.Hidden {
+		if ind.Kind == "liqmap" && a.indShown(&ind) {
 			if len(ind.Params) > 0 {
 				return min(max(int(ind.Params[0]), 0), len(liqMapWindows)-1)
 			}

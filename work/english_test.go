@@ -69,7 +69,10 @@ func TestEnglishShowsNoChinese(t *testing.T) {
 	a.indList = false
 	for _, ind := range a.indicators {
 		a.openIndicator(ind.ID)
-		look("indicator " + ind.Kind)
+		for tab, name := range indTabs {
+			a.indTab = tab
+			look("indicator " + ind.Kind + " tab " + lang.T(name))
+		}
 		a.closeIndicator(false)
 	}
 

@@ -20,9 +20,10 @@ func findColor(img interface{ RGBAAt(x, y int) color.RGBA }, x0, y0, x1, y1 int,
 	return -1
 }
 
-// A script's table shows at its place on the chart (middle right), its cells in order and
-// their colors, and goes with 表格 unticked in the indicator's settings; a
-// script stopped by runtime.error draws nothing and says why in its legend.
+// A script's table shows at its place on the chart (middle right), its cells
+// in order and their colors, and goes with 表格 unticked in the indicator's
+// settings; a script stopped by runtime.error draws nothing and says why in
+// its legend.
 func TestScriptTableAndRunError(t *testing.T) {
 	a, dir := customApp(t)
 	files, _ := readScripts(dir, nil)
@@ -70,11 +71,13 @@ plot(close, color = color.rgb(255, 255, 0), linewidth = 4)
 	a.openIndicator(tb.ID)
 	tt.Frame()
 	tt.Frame()
+	click(t, tt, "样式")
 	click(t, tt, "显示 表格")
 	click(t, tt, "确认")
 	if !findInd(a, "pine:Table Test").itemHidden("tables") {
 		t.Fatal("unticking 表格 kept the tables shown")
 	}
+	tt.Frame()
 	if findColor(tt.Image(), right-400, mid-40, right, mid+40, magenta) >= 0 {
 		t.Fatal("the hidden table is drawn")
 	}
